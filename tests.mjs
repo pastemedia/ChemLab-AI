@@ -318,3 +318,30 @@ test("tutor routes local questions to a separate quantitative prediction", () =>
   assert.throws(() => predict(v, 0, 260));
   assert.deepEqual(v, old);
 });
+
+test("limiting acid consumes only its stoichiometric share of a solid carbonate", () => {
+  for (const acid of ["H", "HAc"]) {
+    const r = AlchemistEngine.evaluate({
+      ml: 50,
+      temp: 22,
+      q: { "CaCO₃_s": 1, [acid]: 0.5, ...(acid === "H" ? { Cl: 0.5 } : {}) },
+    });
+    assert.equal(r.gas, 0.25);
+    assert.equal(r.q[acid], undefined);
+    assert.ok(Math.abs(r.q.Ca + r.q["CaCO₃_s"] - 1) < 1e-9);
+    assert.ok(Math.abs(r.q.CO3 + r.q["CaCO₃_s"] + r.gas - 1) < 1e-9);
+    assert.ok(!r.notes.some((t) => t.includes("Iteration limit")));
+  }
+});
+test("transfers conserve trace solutes and clear empty source warnings", () => {
+  const a = make(),
+    b = make();
+  dose(a, "HCl", 10);
+  a.q.H = a.q.Cl = 1e-10;
+  transfer(a, b, 5);
+  assert.equal(a.q.H, 5e-11);
+  transfer(a, b, 5);
+  assert.equal(b.q.H, 1e-10);
+  assert.deepEqual(a.q, {});
+  assert.equal(a.warning, "");
+});

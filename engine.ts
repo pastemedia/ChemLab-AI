@@ -20,6 +20,10 @@ export type Step = {
   heat: number;
 };
 export type Mixture = { q: Record<string, number>; ml: number; temp: number };
+const stockSpecies = library.map(([, , , parts]) => new Set(parts.split(" ")));
+const reductionSeries = Object.entries(G.potentials).sort(
+  (a, b) => b[1] - a[1],
+);
 const sig = (x: number) => Number(x.toPrecision(4));
 const cache = new Map<string, number[]>();
 function coefficients(left: string[], right: string[]) {
@@ -230,13 +234,15 @@ function evaluate(input: Mixture) {
           [s.a, "H2O"],
           "The acid neutralises hydroxide in the solid.",
         );
-      if (s.b === "CO3" && q.H >= 2 * (q[s.id] || 0))
+      if (s.b === "CO3" && q[s.id] && (q.H || q.HAc)) {
+        const acid = q.H ? "H" : "HAc";
         apply(
           "Gas evolution",
-          [s.id, "H"],
-          [s.a, "H2O", "CO2"],
-          "Excess acid releases carbon dioxide from the solid.",
+          [s.id, acid],
+          acid === "H" ? [s.a, "H2O", "CO2"] : [s.a, "H2O", "CO2", "Ac"],
+          "Acid reacts with the solid carbonate. Two acid equivalents release one carbon dioxide molecule.",
         );
+      }
     }
     const { changes, converged, pool } = equilibrate(q, ml);
     if (!converged)
@@ -279,10 +285,9 @@ function evaluate(input: Mixture) {
           else delete q[k];
         }
     }
-    for (const [donor, E] of Object.entries(G.potentials)) {
-      for (const [acceptor, F] of Object.entries(G.potentials).sort(
-        (a, b) => b[1] - a[1],
-      )) {
+    for (const [donor, E] of reductionSeries) {
+      if (!q[donor + "_s"]) continue;
+      for (const [acceptor, F] of reductionSeries) {
         if (F > E && q[donor + "_s"] && q[acceptor]) {
           const electrons =
             coefficients(
@@ -318,9 +323,7 @@ function evaluate(input: Mixture) {
     keys.some((k) =>
       ["MnO4", "Ba", "Ag", "H", "OH", "Fe3", "Cu", "Zn"].includes(k),
     ) || gas > 0;
-  const stock = library.some(([, , , ions]) =>
-    keys.every((k) => ions.split(" ").includes(k)),
-  );
+  const stock = stockSpecies.some((ions) => keys.every((k) => ions.has(k)));
   const simple =
     stock ||
     keys.every((k) =>

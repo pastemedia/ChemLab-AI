@@ -34,21 +34,48 @@ export function upgrade(d: Lab): Lab {
     selected: items.some((a) => a.id === d.selected) ? d.selected : items[0].id,
   };
 }
-export function persist(key: string, value?: Lab): Promise<Lab | undefined> {
-  return new Promise((resolve, reject) => {
-    let req = indexedDB.open("chemlab", 1);
-    req.onupgradeneeded = () => req.result.createObjectStore("labs");
-    req.onerror = () => reject(req.error);
-    req.onsuccess = () => {
-      let db = req.result,
-        tx = db.transaction("labs", value ? "readwrite" : "readonly"),
-        s = tx.objectStore("labs"),
-        r = value ? s.put(value, key) : s.get(key);
-      tx.oncomplete = () => {
-        db.close();
-        resolve(value || (r.result ? upgrade(r.result) : undefined));
+let connection: Promise<IDBDatabase> | undefined;
+function openDatabase() {
+  if (!connection)
+    connection = new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open("chemlab", 1);
+      request.onupgradeneeded = () => request.result.createObjectStore("labs");
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result;
+        db.onversionchange = () => {
+          connection = undefined;
+          db.close();
+        };
+        db.onclose = () => {
+          connection = undefined;
+        };
+        resolve(db);
       };
-      tx.onabort = () => reject(tx.error);
+    }).catch((e) => {
+      connection = undefined;
+      throw e;
+    });
+  return connection;
+}
+export async function persist(
+  key: string,
+  value?: Lab,
+): Promise<Lab | undefined> {
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("labs", value ? "readwrite" : "readonly");
+    const store = tx.objectStore("labs");
+    const request = value ? store.put(value, key) : store.get(key);
+    tx.onabort = () => reject(tx.error);
+    tx.oncomplete = () => {
+      try {
+        resolve(
+          value ?? (request.result ? upgrade(request.result) : undefined),
+        );
+      } catch (error) {
+        reject(error);
+      }
     };
   });
 }

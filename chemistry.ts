@@ -4,7 +4,8 @@ import { AlchemistEngine, type Step } from "./engine.ts";
 export { library, nameOf, species };
 export const solid = (i: number) =>
   ["Metals", "Solids"].includes(library[i][2]);
-export const fmt = (n: number) => Number(n.toFixed(4));
+export const fmt = (n: number) =>
+  n && Math.abs(n) < 0.0001 ? Number(n.toPrecision(3)) : Number(n.toFixed(4));
 export function vessel(type: string, id: number, x: number, z: number) {
   return {
     type,
@@ -125,15 +126,13 @@ function mix(v: Vessel, ml: number, temp: number, q: Record<string, number>) {
   for (let k in q) v.q[k] = (v.q[k] || 0) + q[k];
   react(v);
 }
-export function add(v: Vessel, i: number, n: number) {
-  if (!Number.isFinite(n) || !(n > 0))
-    throw Error("Choose a positive quantity");
-  const q: Record<string, number> = {};
-  const stock = G.get(stockIds[i]);
+// Stock dissociation ratios are constant for the lifetime of the graph.
+const stockUnits = stockIds.map((id) => {
+  const stock = G.get(id);
   const parts = stock.links
     .filter((l) => l.label === "Dissociates into")
     .map((l) => l.id);
-  const units = parts.length
+  return parts.length
     ? parts.flatMap((k) => {
         const species = G.get(k);
         const el = Object.keys(species.counts).find(
@@ -144,6 +143,13 @@ export function add(v: Vessel, i: number, n: number) {
     : stock.id === "H2O"
       ? []
       : [stock.id];
+});
+export function add(v: Vessel, i: number, n: number) {
+  if (!Number.isFinite(n) || !(n > 0))
+    throw Error("Choose a positive quantity");
+  const q: Record<string, number> = {};
+  const units = stockUnits[i];
+  if (!units) throw Error("Unknown reagent");
   for (const k of units)
     q[k] =
       (q[k] || 0) +
@@ -155,13 +161,20 @@ export function transfer(a: Vessel, b: Vessel, n: number) {
   if (!Number.isFinite(n) || n <= 0 || n > a.ml || a === b)
     throw Error("Choose a valid volume and a different vessel");
   const q: Record<string, number> = {};
-  for (let k in a.q) if (!k.endsWith("_s")) q[k] = (a.q[k] * n) / a.ml;
+  const fraction = n / a.ml;
+  for (const k in a.q) if (!k.endsWith("_s")) q[k] = a.q[k] * fraction;
   mix(b, n, a.temp, q);
   for (let k in q) {
     a.q[k] -= q[k];
-    if (a.q[k] < 1e-9) delete a.q[k];
+    if (a.q[k] <= 0) delete a.q[k];
   }
   a.ml -= n;
+  // A saturated source may still have undissolved crystals after decanting.
+  if (a.ml && a.q.salt_s) {
+    react(a);
+    if (a.steps.length) return;
+  }
+  if (!a.ml && !Object.keys(a.q).length) a.warning = "";
   a.events = [];
   a.steps = [];
   a.notes = [];

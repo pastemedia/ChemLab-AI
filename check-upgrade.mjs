@@ -5,6 +5,10 @@ const b = await chromium.launch({
   args: ["--no-sandbox", "--enable-unsafe-swiftshader"],
 });
 const p = await b.newPage({ viewport: { width: 1366, height: 850 } });
+let toolRequests = 0;
+p.on("request", (r) => {
+  if (r.url().endsWith("/api/chemmcp")) toolRequests++;
+});
 const errors = [];
 p.on("pageerror", (e) => {
   errors.push(e.message);
@@ -17,6 +21,13 @@ p.setDefaultTimeout(18000);
 const click = (name) => p.getByRole("button", { name, exact: true }).click();
 try {
   await p.goto(process.env.LAB_URL || "http://localhost:3000");
+  await p.locator(".bench canvas").waitFor();
+  await p.evaluate(() =>
+    localStorage.setItem(
+      "chemlab.pubchem.v1",
+      JSON.stringify([null, {}, { Title: 3 }]),
+    ),
+  );
   await click("ChemGraph");
   await click("Structure");
   await p.getByText("RDKit analysis").waitFor();
@@ -44,6 +55,11 @@ try {
   await p.screenshot({ path: "tutor.png" });
   await click("Functional groups");
   await p.getByText(/alcohol groups/).waitFor();
+  assert.equal(
+    toolRequests,
+    1,
+    "Repeated ethanol requests should share one ChemMCP result",
+  );
   await click("Close");
   assert.equal(await p.locator(".stats strong").first().innerText(), "150 mL");
   await p.setViewportSize({ width: 375, height: 812 });

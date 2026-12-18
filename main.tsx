@@ -60,7 +60,16 @@ import {
   Printer,
   Box,
 } from "lucide-react";
-import Scene from "./scene";
+const Scene = React.lazy(() => import("./scene"));
+// Keep the canvas independent of search and notebook edits while its callbacks
+// always see the latest committed lab state.
+function useLatestHandler<A extends unknown[]>(fn: (...args: A) => void) {
+  const ref = useRef(fn);
+  React.useLayoutEffect(() => {
+    ref.current = fn;
+  });
+  return React.useCallback((...args: A) => ref.current(...args), []);
+}
 import type { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import {
   bath,
@@ -166,6 +175,11 @@ function Table({ go }: { go: (id: string) => void }) {
     </>
   );
 }
+const searchable = library.map((a, i) => ({
+  a,
+  i,
+  searchText: norm(a.slice(0, 2).join(" ")),
+}));
 function App() {
   const [node, setNode] = useState("stock:CuSO₄");
   function go(id: string) {
@@ -189,15 +203,17 @@ function App() {
   const [small, resize] = useState(mobile),
     [left, L] = useState(!mobile()),
     [right, R] = useState(!mobile());
-  const past = useRef<Lab[]>([]),
-    future = useRef<Lab[]>([]),
+  type HistoryItem = { state: Lab; replaceNotes: boolean };
+  const past = useRef<HistoryItem[]>([]),
+    future = useRef<HistoryItem[]>([]),
     controls = useRef<OrbitControls | null>(null),
     labels = useRef<Record<number, HTMLButtonElement | null>>({}),
     dialog = useRef<HTMLDialogElement>(null),
     timer = useRef(0),
     etimer = useRef(0);
   const v = lab.items.find((x) => x.id === sel) || lab.items[0],
-    p = ph(v),
+    p = React.useMemo(() => ph(v), [v]),
+    sampleTint = React.useMemo(() => tint(v), [v]),
     li = library[idx],
     unit = solid(idx) ? "mmol" : "mL";
   function tell(s: string) {
@@ -237,8 +253,8 @@ function App() {
       .then((d) => {
         if (d) restore(d);
       })
-      .catch(() => tell("Local storage unavailable"))
-      .finally(() => loaded(true));
+      .then(() => loaded(true))
+      .catch(() => tell("Local storage unavailable. Autosave disabled."));
   }, []);
   useEffect(() => {
     const fn = () => {
@@ -261,8 +277,8 @@ function App() {
     if (modal) dialog.current?.showModal();
     else dialog.current?.close();
   }, [modal]);
-  function commit(d: Lab) {
-    past.current.push({ ...lab, selected: sel });
+  function commit(d: Lab, replaceNotes = true) {
+    past.current.push({ state: { ...lab, selected: sel }, replaceNotes });
     if (past.current.length > 60) past.current.shift();
     future.current = [];
     set(d);
@@ -273,7 +289,7 @@ function App() {
     try {
       let text = fn(a, d);
       if (text) d.log.unshift(text);
-      commit(d);
+      commit(d, false);
       open("");
       if (small) {
         L(false);
@@ -289,8 +305,11 @@ function App() {
       d = from.current.pop();
     if (d) {
       msg("");
-      target.current.push({ ...lab, selected: sel });
-      restore({ ...d, notes: lab.notes || d.notes });
+      target.current.push({
+        state: { ...lab, selected: sel },
+        replaceNotes: d.replaceNotes,
+      });
+      restore(d.replaceNotes ? d.state : { ...d.state, notes: lab.notes });
     }
   }
   function choose(id: number) {
@@ -320,6 +339,7 @@ function App() {
     open(s);
   }
   function dispense(i: number, id = v.id) {
+    if (!library[i]) return;
     msg("");
     choose(id);
     index(i);
@@ -374,13 +394,17 @@ function App() {
       c.dispatchEvent({ type: "change" });
     }
   }
-  let visible = library
-    .map((a, i) => ({ a, i }))
-    .filter(
-      ({ a }) =>
-        (cat === "All" || a[2] === cat) &&
-        norm(a.join(" ")).includes(norm(query)),
-    );
+  const chooseVessel = useLatestHandler(choose),
+    moveVessel = useLatestHandler(move);
+  const qtext = norm(query.trim());
+  const visible = React.useMemo(
+    () =>
+      searchable.filter(
+        ({ a, searchText }) =>
+          (cat === "All" || a[2] === cat) && searchText.includes(qtext),
+      ),
+    [cat, qtext],
+  );
   const entries = Object.entries(v.q);
   const inspect = (
     <>
@@ -433,7 +457,7 @@ function App() {
           disabled={!records.has(k)}
           onClick={() => go(k)}
         >
-          <i style={{ background: tint(v) }} />
+          <i style={{ background: sampleTint }} />
           {nameOf(k)} <small>{fmt(n)} mmol</small>
         </button>
       ))}
@@ -701,7 +725,7 @@ function App() {
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => {
             let s = e.dataTransfer.getData("chemical");
-            if (s) {
+            if (/^\d+$/.test(s) && library[+s]) {
               let id = v.id,
                 dist = 125;
               for (let a of lab.items) {
@@ -721,16 +745,18 @@ function App() {
             }
           }}
         >
-          <Scene
-            items={lab.items}
-            sel={v.id}
-            choose={choose}
-            move={move}
-            fx={fx}
-            controls={controls}
-            labels={labels}
-            mobile={small}
-          />
+          <React.Suspense fallback={<p role="status">Loading the 3D bench…</p>}>
+            <Scene
+              items={lab.items}
+              sel={v.id}
+              choose={chooseVessel}
+              move={moveVessel}
+              fx={fx}
+              controls={controls}
+              labels={labels}
+              mobile={small}
+            />
+          </React.Suspense>
           {lab.items.map((a) => (
             <button
               key={a.id}

@@ -40,6 +40,7 @@ function Shell({
       ),
     [JSON.stringify(path)],
   );
+  React.useEffect(() => () => geom.dispose(), [geom]);
   return (
     <mesh geometry={geom} renderOrder={order}>
       <shaderMaterial
@@ -145,6 +146,7 @@ function Marks({ r, h, cap }: { r: number; h: number; cap: number }) {
       }),
     [cap],
   );
+  React.useEffect(() => () => map.dispose(), [map]);
   return (
     <mesh position-y={h / 2 + 0.1} renderOrder={6}>
       <cylinderGeometry
@@ -409,6 +411,9 @@ function Props() {
     </group>
   );
 }
+const LabRack = React.memo(Rack);
+const Bottles = React.memo(Props);
+const VesselGlass = React.memo(Glass);
 export type Props3D = {
   items: Vessel[];
   sel: number;
@@ -436,6 +441,8 @@ function World({
     controls.current = o;
     o.addEventListener("change", () => invalidate());
     o.enablePan = false;
+    o.minZoom = 0.54;
+    o.maxZoom = 2.2;
     o.minPolarAngle = 0.38;
     o.maxPolarAngle = 1.35;
     o.target.set(0, 1.39, 0);
@@ -444,17 +451,22 @@ function World({
     invalidate();
     return () => o.dispose();
   }, [camera]);
+  const point = useMemo(() => new T.Vector3(), []);
   useFrame(() => {
     controls.current?.update();
     for (let v of items) {
       let el = labels.current[v.id];
       if (!el) continue;
-      let p = new T.Vector3(v.x, 0, v.z).project(camera);
-      el.style.left = ((1 + p.x) * size.width) / 2 + "px";
-      el.style.top =
+      const position =
+        drag.current?.id === v.id ? drag.current.object.position : v;
+      const p = point.set(position.x, 0, position.z).project(camera);
+      const left = ((1 + p.x) * size.width) / 2 + "px";
+      const top =
         ((1 - p.y) * size.height) / 2 +
         (v.cap <= 100 ? 21 : 43) * camera.zoom +
         "px";
+      if (el.style.left !== left) el.style.left = left;
+      if (el.style.top !== top) el.style.top = top;
     }
   });
   const plane = new T.Plane(new T.Vector3(0, 1, 0), 0);
@@ -473,8 +485,8 @@ function World({
         material-opacity={0.48}
       />
       <Box y={0.075} z={-5.8} w={40} d={1.72} h={0.16} c="#c2c6e3" />
-      <Rack />
-      <Props />
+      <LabRack />
+      <Bottles />
       {items.map((v) => (
         <group
           key={v.id}
@@ -484,7 +496,7 @@ function World({
             if (!controls.current) return;
             controls.current.enabled = false;
             (e.target as Element)?.setPointerCapture?.(e.pointerId);
-            drag.current = { p: pos(e), id: v.id };
+            drag.current = { p: pos(e), id: v.id, object: e.eventObject };
             choose(v.id);
           }}
           onPointerMove={(e) => {
@@ -508,13 +520,19 @@ function World({
             (e.target as Element)?.releasePointerCapture?.(e.pointerId);
             if (Math.hypot(x - v.x, z - v.z) > 0.09) move(v.id, x, z);
           }}
-          onPointerCancel={() => {
+          onPointerCancel={(e) => {
+            if (drag.current?.id !== v.id) return;
+            e.eventObject.position.set(v.x, 0, v.z);
             invalidate();
             drag.current = null;
             controls.current!.enabled = true;
           }}
         >
-          <Glass v={v} active={sel === v.id} fx={sel === v.id ? fx : null} />
+          <VesselGlass
+            v={v}
+            active={sel === v.id}
+            fx={sel === v.id ? fx : null}
+          />
         </group>
       ))}
       <Camera scale={scale} />
@@ -533,7 +551,7 @@ function Camera({ scale }: { scale: number }) {
   }, [scale, size, cam]);
   return null;
 }
-export default function Scene(props: Props3D) {
+const Scene = React.memo(function Scene(props: Props3D) {
   return (
     <Canvas
       frameloop={props.fx ? "always" : "demand"}
@@ -545,4 +563,5 @@ export default function Scene(props: Props3D) {
       <World {...props} />
     </Canvas>
   );
-}
+});
+export default Scene;

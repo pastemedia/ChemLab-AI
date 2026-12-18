@@ -1,21 +1,21 @@
 import { ChemGraph as G } from "./graph.ts";
 import type { Mixture } from "./engine.ts";
 // Approximate 1 atm pKw values for water. Linear interpolation in log space.
+const points = [
+  [0, 14.94],
+  [10, 14.53],
+  [20, 14.17],
+  [25, 14],
+  [30, 13.83],
+  [40, 13.54],
+  [50, 13.26],
+  [60, 13.02],
+  [70, 12.81],
+  [80, 12.6],
+  [90, 12.42],
+  [100, 12.26],
+];
 export function pKw(temp: number) {
-  const points = [
-    [0, 14.94],
-    [10, 14.53],
-    [20, 14.17],
-    [25, 14],
-    [30, 13.83],
-    [40, 13.54],
-    [50, 13.26],
-    [60, 13.02],
-    [70, 12.81],
-    [80, 12.6],
-    [90, 12.42],
-    [100, 12.26],
-  ];
   const t = Math.max(0, Math.min(100, temp)),
     i = points.findIndex(([x]) => x >= t);
   if (!i) return points[0][1];
@@ -27,7 +27,8 @@ export function pKw(temp: number) {
 export function aqueous(v: Mixture) {
   const { q, ml, temp } = v;
   if (!ml) return null;
-  const kw = 10 ** -pKw(temp),
+  const pk = pKw(temp),
+    kw = 10 ** -pk,
     ka = G.acids.acetate,
     k1 = 4.3e-7,
     k2 = G.acids.carbonate;
@@ -43,16 +44,33 @@ export function aqueous(v: Mixture) {
     ["Zn", 9],
     ["Mg", 11.4],
   ] as const;
+  const hydrolysis = metals
+    .filter(([id]) => q[id])
+    .map(([id, p]) => ({ amount: n(id), invKa: 10 ** p }));
+  if (!acetate && !carbon && !hydrolysis.length) {
+    // Stable quadratic for either sign, including pure water.
+    const major =
+      (Math.hypot(excess, 2 * Math.sqrt(kw)) + Math.abs(excess)) / 2;
+    const hydrogen = excess > 0 ? kw / major : major;
+    return {
+      ph: -Math.log10(hydrogen),
+      hydrogen,
+      hydroxide: kw / hydrogen,
+      neutral: pk / 2,
+      acetate: 0,
+      carbonate: 0,
+    };
+  }
   const charge = (h: number) =>
     h +
     excess -
     kw / h -
     (acetate * ka) / (ka + h) -
     (carbon * k1 * (h + 2 * k2)) / (h * h + k1 * h + k1 * k2) -
-    metals.reduce((a, [id, p]) => a + n(id) / (1 + h * 10 ** p), 0);
+    hydrolysis.reduce((a, m) => a + m.amount / (1 + h * m.invKa), 0);
   let lo = -3,
     hi = 18;
-  for (let i = 0; i < 72; i++) {
+  for (let i = 0; i < 54; i++) {
     const mid = (lo + hi) / 2;
     if (charge(10 ** -mid) > 0) lo = mid;
     else hi = mid;
@@ -63,7 +81,7 @@ export function aqueous(v: Mixture) {
     ph,
     hydrogen: h,
     hydroxide: kw / h,
-    neutral: pKw(temp) / 2,
+    neutral: pk / 2,
     acetate: (acetate * ka) / (ka + h),
     carbonate: (carbon * k1 * k2) / (h * h + k1 * h + k1 * k2),
   };
@@ -103,6 +121,7 @@ export function equilibrate(q: Mixture["q"], ml: number) {
     [active[0].a, active[0].b].find((id) =>
       active.every((s) => s.a === id || s.b === id),
     );
+  if (!active.length) return { changes: [], converged: true, pool };
   let converged = false;
   if (shared) {
     const terms = active.map((s) => {
@@ -122,6 +141,7 @@ export function equilibrate(q: Mixture["q"], ml: number) {
       hi = total;
     for (let i = 0; i < 160; i++) {
       const x = (lo + hi) / 2;
+      if (x === lo || x === hi) break;
       const bound = terms.reduce(
         (sum, t) => sum + (t.m * (t.total - t.free(x))) / t.n,
         0,
@@ -145,6 +165,7 @@ export function equilibrate(q: Mixture["q"], ml: number) {
       else
         for (let j = 0; j < 64; j++) {
           const d = (high + low) / 2;
+          if (d === high || d === low) break;
           if (s.product(d) > s.ksp) low = d;
           else high = d;
         }

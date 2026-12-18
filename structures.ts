@@ -2,14 +2,29 @@ import seed from "./pubchem.json";
 import type { Entry } from "./graph";
 import { parseFormula } from "./formula";
 import wasm from "@rdkit/rdkit/RDKit_minimal.wasm?url";
-export type Compound = (typeof seed.PropertyTable.Properties)[number];
-const saved = seed.PropertyTable.Properties;
+export type Compound = (typeof seed.PropertyTable.Properties)[number] & {
+  alias?: string;
+};
+const saved: Compound[] = seed.PropertyTable.Properties;
 const localKey = "chemlab.pubchem.v1";
 const simplify = (s: string) => s.trim().toLowerCase();
+function usable(r: any): r is Compound {
+  return (
+    Number.isInteger(r?.CID) &&
+    r.CID > 0 &&
+    typeof r.SMILES === "string" &&
+    r.SMILES.length > 0 &&
+    typeof r.MolecularFormula === "string" &&
+    ["Title", "IUPACName", "alias", "InChIKey"].every(
+      (k) => r[k] === undefined || typeof r[k] === "string",
+    ) &&
+    ["string", "number"].includes(typeof r.MolecularWeight)
+  );
+}
 const cache = () => {
   try {
     const a = JSON.parse(localStorage.getItem(localKey) || "[]");
-    return Array.isArray(a) ? a : [];
+    return Array.isArray(a) ? a.filter(usable).slice(0, 50) : [];
   } catch {
     return [];
   }
@@ -25,7 +40,7 @@ export function moleculeChoices(): Compound[] {
 }
 export function reference(query: string): Compound | undefined {
   const name = simplify(query).replace(/^distilled water$/, "water");
-  return [...saved, ...cache()].find((r) =>
+  return [...cache(), ...saved].find((r) =>
     [r.Title, r.IUPACName, String(r.CID), r.alias].some(
       (t) => t && simplify(t) === name,
     ),
@@ -66,8 +81,7 @@ export async function lookup(
         : "PubChem is unavailable. Try a saved compound.",
     );
   const item = (await res.json()).PropertyTable?.Properties?.[0];
-  if (!Number.isInteger(item?.CID) || !item.SMILES || !item.MolecularFormula)
-    throw Error("No usable structure returned.");
+  if (!usable(item)) throw Error("No usable structure returned.");
   try {
     localStorage.setItem(
       localKey,
@@ -99,7 +113,7 @@ async function initialize() {
   return init({ locateFile: () => wasm });
 }
 let loading: ReturnType<typeof initialize> | undefined;
-export async function analyse(smiles: string) {
+async function computeStructure(smiles: string) {
   if (!smiles || smiles.length > 512 || /\s/.test(smiles))
     throw Error("Enter one SMILES structure up to 512 characters.");
   const rd = await (loading ??= initialize().catch(() => {
@@ -129,7 +143,7 @@ export async function analyse(smiles: string) {
     mol.delete();
   }
 }
-export async function chemmcp(smiles: string) {
+async function requestTools(smiles: string) {
   const res = await fetch("/api/chemmcp", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -142,3 +156,26 @@ export async function chemmcp(smiles: string) {
     );
   return (await res.json()) as { mass: number; groups: string };
 }
+
+// Bounded per-tab reuse keeps structural queries private and merges concurrent requests.
+// Failed requests must be retried after transient service or WASM errors.
+function memoTool<T>(compute: (smiles: string) => Promise<T>, limit: number) {
+  const results = new Map<string, Promise<T>>();
+  return (key: string) => {
+    const cached = results.get(key);
+    if (cached) {
+      results.delete(key);
+      results.set(key, cached);
+      return cached;
+    }
+    const promise = compute(key).catch((err) => {
+      if (results.get(key) === promise) results.delete(key);
+      throw err;
+    });
+    results.set(key, promise);
+    if (results.size > limit) results.delete(results.keys().next().value!);
+    return promise;
+  };
+}
+export const analyse = memoTool(computeStructure, 16);
+export const chemmcp = memoTool(requestTools, 48);
