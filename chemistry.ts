@@ -1,3 +1,4 @@
+import { aqueous } from "./equilibrium.ts";
 import { library, nameOf, species, ChemGraph as G, stockIds } from "./graph.ts";
 import { AlchemistEngine, type Step } from "./engine.ts";
 export { library, nameOf, species };
@@ -32,30 +33,7 @@ export function vessel(type: string, id: number, x: number, z: number) {
 }
 export type Vessel = ReturnType<typeof vessel>;
 export function ph(v: Vessel) {
-  const q = v.q,
-    h = ((q.H || 0) - (q.OH || 0)) / v.ml;
-  if (!v.ml || v.frozen) return null;
-  if (h > 1e-10) return -Math.log10(h);
-  if (h < -1e-10) return 14 + Math.log10(-h);
-  if (q.HAc && q.Ac) return -Math.log10((G.acids.acetate * q.HAc) / q.Ac);
-  if (q.HAc) {
-    const k = G.acids.acetate;
-    return -Math.log10((Math.sqrt(k * k + (4 * k * q.HAc) / v.ml) - k) / 2);
-  }
-  if (q.Ac)
-    return (
-      14 + Math.log10(Math.sqrt(((1e-14 / G.acids.acetate) * q.Ac) / v.ml))
-    );
-  if (q.CO3 && q.HCO3) return -Math.log10((G.acids.carbonate * q.HCO3) / q.CO3);
-  if (q.CO3)
-    return (
-      14 + Math.log10(Math.sqrt(((1e-14 / G.acids.carbonate) * q.CO3) / v.ml))
-    );
-  if (q.HCO3) return 8.3;
-  if (q.Fe3) return 2;
-  if (q.Cu) return 4.5;
-  if (q.Zn || q.Fe) return 5;
-  return 7;
+  return v.frozen ? null : (aqueous(v)?.ph ?? null);
 }
 export function tint(v: Vessel) {
   const q = v.q,

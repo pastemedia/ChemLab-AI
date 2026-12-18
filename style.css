@@ -1055,3 +1055,118 @@ button.line {
     gap: 0;
   }
 }
+.structure form,
+.structuregrid {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.structure form button.primary {
+  width: auto;
+  white-space: nowrap;
+  margin: 5px 0;
+}
+.structure,
+.structuregrid > div {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.structuregrid img {
+  width: 48%;
+  max-width: 440px;
+}
+.structure .quick button[aria-pressed="true"] {
+  color: #fff;
+  background: var(--purple);
+}
+.structure a {
+  color: var(--purple);
+}
+@media (max-width: 640px) {
+  .structuregrid {
+    display: block;
+  }
+  .structuregrid img {
+    width: 100%;
+  }
+}
+.tutor {
+  display: grid;
+  grid-template-columns: 1fr 1.2fr;
+  gap: 28px;
+  overflow-wrap: anywhere;
+}
+.tutor h3,
+.tutor .trial,
+.tutor .ask,
+.examples {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.tutor h3 svg {
+  color: var(--purple);
+}
+.tutor .trial,
+.tutor .ask {
+  margin-top: 10px;
+}
+.tutor button.primary {
+  width: auto;
+  margin: 0;
+}
+.tutor section {
+  min-width: 0;
+}
+.tutor article p {
+  white-space: pre-line;
+}
+.tutor small {
+  color: var(--purple);
+}
+.examples {
+  flex-wrap: wrap;
+  margin: 12px 0;
+  gap: 6px;
+}
+.examples button {
+  background: #f0ebff;
+  color: #5534b3;
+  padding: 7px 9px;
+  font-size: 12px;
+}
+@media (max-width: 1150px) {
+  header nav {
+    gap: 0;
+  }
+  header nav button {
+    padding: 6px;
+  }
+}
+@media (max-width: 995px) {
+  header nav button span {
+    display: none;
+  }
+}
+@media (max-width: 680px) {
+  .tutor {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+  .graphhead {
+    flex-wrap: wrap;
+  }
+}
+@media (max-width: 415px) {
+  header .brand {
+    font-size: 0;
+    gap: 0;
+  }
+}
+.tutor .trial {
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+.tutor .trial button {
+  flex: none;
+}

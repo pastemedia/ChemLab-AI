@@ -1,0 +1,2 @@
+Selected ChemMCP Python modules from https://github.com/OSU-NLP-Group/ChemMCP/tree/1d1713629d13300734a16883c1fc1b71301b26c0 under Apache-2.0 (see LICENSE). Only the weight and functional group tools and their shared support code are included. The host uses the Python interface. The installation does not load the upstream general agent or predictive models.
+Compatibility change: removed the obsolete request_timeout argument in utils/mcp_app.py.

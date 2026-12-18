@@ -12,7 +12,7 @@ Choose Pour, then transfer 25 mL from Beaker A to Flask B. Look for the blue sol
 
 ## Model limits
 
-Amounts are in mmol and mL. Aqueous reagents use 0.10 mol/L stocks unless marked as indicators or water. The simulator consumes limiting ions in a fixed rule order, with additive volumes and instant mixing. Pouring leaves solids behind. Colour, pH and temperature are illustrative. The model assumes a water-like density, ignores solvent volume changes, and omits many equilibria, redox pathways, gas hazards and reaction kinetics. Heating sets a target temperature. The particle diagram is schematic. Unsupported reactions are not evidence that chemicals can be safely combined. Use only for virtual exploration.
+Amounts are in mmol and mL. Aqueous reagents use 0.10 mol/L stocks unless marked as indicators or water. The simulator applies reaction families in a defined order, with additive volumes and instant mixing. Pouring leaves solids behind. Colour, pH and temperature are illustrative. The model assumes a water-like density, ignores solvent volume changes, and omits many equilibria, redox pathways, gas hazards and reaction kinetics. Heating sets a target temperature. The particle diagram is schematic. Unsupported reactions are not evidence that chemicals can be safely combined. Use only for virtual exploration.
 
 ## Verification
 
@@ -30,8 +30,35 @@ The graph contains 118 elements and 133 unique neutral, multi-element formulas, 
 
 The TypeScript API runs locally. ChemGraph.lookup accepts names or formulas. ChemGraph.get and ChemGraph.related use record IDs, including element:Cu for elemental copper and Cu for aqueous copper(II). AlchemistEngine.evaluate accepts {ml,temp,q}, where temp is Celsius and q maps modeled species IDs to mmol. It returns a new composition, status, notes, and steps. Each step gives balanced inputs and outputs, consumed and produced mass, limiting species and the driving rule. AlchemistEngine.explain formats a step. The old serialized event format remains available for saved labs.
 
-Precipitation compares the concentration product with a rounded Ksp and then approximates complete reaction. The model orders competing precipitates by supersaturation, uses standard potentials for selected metal displacement, and stops after eight passes. It does not solve coupled equilibria or predict reaction rates. Water and gas products appear in the step accounting, with water folded into the solvent and gas vented. The bath can freeze and melt pure water, using a fixed-volume approximation. Acetic acid and acetate use ideal dilute-solution approximations. Other salt pH values can be rough estimates. Hazard and incompatibility flags are incomplete.
+Precipitation and redissolution use the ion product and tabulated Ksp. A scalar mass balance resolves competing solids sharing one ion. More general systems use bounded coordinate iteration. The reaction loop stops after eight passes and flags nonconvergence. Standard reduction potentials drive selected metal exchanges. It does not solve coupled equilibria or predict reaction rates. Water and gas products appear in the step accounting, with water folded into the solvent and gas vented. The bath can freeze and melt pure water, using a fixed-volume approximation. An ideal dilute charge balance estimates pH including acetate, carbonate, temperature-dependent water ionisation and selected first metal hydrolysis reactions. The acid and solid models are sequential, with analytical ion totals for the solid calculation. The simulation does not solve all phases and acid speciation simultaneously. Activity coefficients, complex ions, kinetics and temperature dependence of most constants are omitted. Displacement steps show ΔG° and log10 K using E° treated as constant over the bath range. Hazard and incompatibility flags are incomplete.
 
 The bundled periodic-table dataset supplies atomic data. For comparison of rounded constants see OpenStax Chemistry 2e appendices G (thermodynamic data), H (acid constants), J (solubility products), and L (standard potentials), at https://openstax.org/books/chemistry-2e/pages/1-introduction . Numeric reference fields are partial. Solid form, ionic strength, and temperature can change values.
 
 Run `node check-graph.mjs` with the live dev server for navigation, calculator, comparison, reaction, persistence and narrow-screen checks.
+
+## Structure analysis and PubChem
+
+Choose **ChemGraph → Structure** on a record, or search in ChemGraph and choose the PubChem result. Twenty records from [PubChem PUG REST](https://pubchem.ncbi.nlm.nih.gov/docs/pug-rest) ship in pubchem.json. Queries for other names and CIDs and explicit refreshes send only the lookup term to PubChem. The last 50 successful online records are cached locally. Check the CID, formula and charge before interpreting a result. PubChem records are references and cannot introduce unverified reagents.
+
+Local SMILES runs RDKit MinimalLib in the browser. The structure viewer loads its WebAssembly file on first use. To work disconnected, keep the app running and open Structure once before disconnecting, or serve the built files locally. The RDKit license is bundled with the website. RDKit structural descriptors refer to the returned representation, which may differ from the species in solution.
+
+## Lab tutor and predictions
+
+**Lab tutor → Predict** evaluates a fresh copy of the selected vessel. It leaves the current experiment, history and saved notes intact. Questions about pH, product mass, heat, solubility and other supported topics are routed by a local nearest-example classifier to quantitative explanations. With an installed, available browser LanguageModel the tutor may additionally display a labelled AI explanation. No cloud AI key is required. The default tutor is limited to the supported question families. A prediction is educational and does not imply safety.
+
+Select the molecule separately for structure questions. Functional group checks use two [ChemMCP](https://github.com/OSU-NLP-Group/ChemMCP) tools through the Python interface, with attribution and pinned upstream revision in server/vendor. Only the molecular SMILES is sent to the same-origin Python service when these checks are requested. Functional group patterns can overlap or miss groups. They are not used to decide reaction products.
+
+## Running with the Python integration
+
+Use Node 24 and Python 3.12. From the source directory on Linux or macOS run
+
+```sh
+npm ci
+python3 -m venv .venv
+.venv/bin/python -m pip install -r server/requirements.txt
+npm run dev
+```
+
+On Windows use `.venv/Scripts/python.exe` for pip. For a local production-build check run `npm run build` followed by `npm run preview` with the dev server stopped. Both commands serve port 3000. The Vite middleware exposes only POST /api/chemmcp with a JSON object containing smiles. Production hosting needs its own protected Python endpoint with the same contract. Static hosting alone supports the lab, browser RDKit, PubChem and local explanations, but omits Python functional group checks.
+
+With the server running, use `node check-upgrade.mjs` for structure, tutor and Python integration checks. The optional `node check-pubchem.mjs` performs an actual glycerol lookup against PubChem from the development build and requires internet access.

@@ -1,3 +1,6 @@
+import { Assistant } from "./assistant";
+import { MessagesSquare } from "lucide-react";
+import { pKw } from "./equilibrium";
 import { AlchemistEngine } from "./engine";
 import { Explorer, Calculation } from "./explorer";
 import { stockIds, records } from "./graph";
@@ -81,7 +84,7 @@ const types = ["Beaker", "Flask", "Test tube", "Cylinder"];
 const challenges = [
   [
     "Neutralisation",
-    "Bring an acidic sample to pH 7.",
+    "Bring an acidic sample to neutral pH at its temperature.",
     "Use equal volumes of HCl and NaOH.",
   ],
   [
@@ -493,6 +496,7 @@ function App() {
             [Target, "Challenges"],
             [Grid2X2, "Periodic Table"],
             [Network, "ChemGraph"],
+            [MessagesSquare, "Lab tutor"],
           ].map(([Icon, s]: any, i) => (
             <button
               title={s}
@@ -899,7 +903,9 @@ function App() {
       <dialog
         ref={dialog}
         className={
-          ["Periodic Table", "ChemGraph"].includes(modal) ? "wide" : ""
+          ["Periodic Table", "ChemGraph", "Lab tutor"].includes(modal)
+            ? "wide"
+            : ""
         }
         onCancel={() => open("")}
         onClick={(e) => {
@@ -1067,8 +1073,9 @@ function App() {
                 solids.
               </p>
               <p>
-                pH is an estimate using strong acid/base equivalents and
-                simplified salt values at room temperature.
+                pH uses an ideal charge balance with temperature-dependent water
+                ionisation. Acid and metal constants are approximate. Solid
+                equilibria are calculated separately.
               </p>
               {results(v)}
               <button
@@ -1185,6 +1192,7 @@ function App() {
           {modal === "ChemGraph" && (
             <Explorer initial={node} dose={(i) => dispense(i)} />
           )}
+          {modal === "Lab tutor" && <Assistant v={v} go={go} />}
           {modal === "Notebook" && (
             <>
               <textarea
@@ -1312,7 +1320,8 @@ function App() {
     if (
       d.challenge &&
       a.events.some((e) => e.startsWith(d.challenge)) &&
-      (d.challenge !== "Neutralisation" || ph(a) === 7)
+      (d.challenge !== "Neutralisation" ||
+        Math.abs((ph(a) ?? -10) - pKw(a.temp) / 2) < 0.05)
     )
       d.log.unshift("✓ " + d.challenge);
     return record(a, text);

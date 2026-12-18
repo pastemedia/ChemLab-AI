@@ -1,3 +1,4 @@
+import { equilibrate, redox } from "./equilibrium.ts";
 import { ChemGraph as G, nameOf, records, library } from "./graph.ts";
 import { balance } from "./formula.ts";
 type Term = {
@@ -69,7 +70,7 @@ function molecularExample(q: Mixture["q"], left: string[], product: string) {
 function explain(s: Step) {
   const excess = s.inputs.filter((t) => !s.limiting.includes(t.id));
   const limits = !s.limiting.length
-    ? "Saturation limits dissolution."
+    ? "Solubility limits the reaction."
     : excess.length
       ? s.limiting.map(nameOf).join(", ") +
         " limiting, " +
@@ -133,7 +134,7 @@ function evaluate(input: Mixture) {
       outputs = terms(right, left.length);
     for (const { id, mmol } of inputs) {
       q[id] -= mmol;
-      if (q[id] < 1e-10) delete q[id];
+      if (q[id] <= 0) delete q[id];
     }
     for (const { id, mmol } of outputs) {
       if (id === "CO2") gas += mmol;
@@ -237,52 +238,58 @@ function evaluate(input: Mixture) {
           "Excess acid releases carbon dioxide from the solid.",
         );
     }
-    const candidates = G.solids
-      .filter((s) => q[s.a] && q[s.b])
-      .map((s) => {
-        const [x, y] = coefficients([s.a, s.b], [s.id]);
-        const product = () =>
-          ((q[s.a] || 0) / ml) ** x * ((q[s.b] || 0) / ml) ** y;
-        return { ...s, product, ratio: product() / s.ksp };
-      })
-      .sort((a, b) => b.ratio - a.ratio);
-    for (const s of candidates) {
-      const Q = s.product();
-      if (Q > s.ksp) {
-        if (
-          candidates.some(
-            (t) => s !== t && t.ratio > 1 && (s.a === t.a || s.b === t.b),
-          )
-        )
-          notes.add(
-            "Competing solids are approximated in descending supersaturation order.",
-          );
+    const { changes, converged, pool } = equilibrate(q, ml);
+    if (!converged)
+      notes.add("Competing solids did not converge. Results are approximate.");
+    for (const s of changes) {
+      if (Math.abs(s.extent) > 1e-10) {
+        const forming = s.extent > 0;
+        const why =
+          "Initial Q = " +
+          sig(s.initial) +
+          ", Ksp = " +
+          s.ksp +
+          ". " +
+          (forming ? "Solid forms." : "Solid dissolves.") +
+          " Final Q ≈ " +
+          sig(s.final) +
+          ".";
         apply(
-          "Precipitation",
-          [s.a, s.b],
-          [s.id],
-          "The ion product Q = " +
-            sig(Q) +
-            " exceeds Ksp = " +
-            s.ksp +
-            ". Solid forms. Yield assumes complete precipitation.",
+          forming ? "Precipitation" : "Dissolution",
+          forming ? [s.a, s.b] : [s.id],
+          forming ? [s.id] : [s.a, s.b],
+          why,
+          Math.abs(s.extent),
         );
-      } else if (Q > 0)
+      } else if (!pass && s.initial > 0 && s.initial <= s.ksp)
         notes.add(
           "Q = " +
-            sig(Q) +
+            sig(s.initial) +
             " does not exceed Ksp = " +
             s.ksp +
             " for " +
-            s.formula +
+            s.id.replace("_s", "") +
             ".",
         );
+    }
+    if (changes.some((c) => Math.abs(c.extent) > 1e-10)) {
+      for (const { a, b, id } of changes)
+        for (const k of [a, b, id]) {
+          if (pool[k] > 0) q[k] = pool[k];
+          else delete q[k];
+        }
     }
     for (const [donor, E] of Object.entries(G.potentials)) {
       for (const [acceptor, F] of Object.entries(G.potentials).sort(
         (a, b) => b[1] - a[1],
       )) {
-        if (F > E)
+        if (F > E && q[donor + "_s"] && q[acceptor]) {
+          const electrons =
+            coefficients(
+              [donor + "_s", acceptor],
+              [donor, acceptor + "_s"],
+            )[0] * G.get(donor).charge;
+          const { deltaG, logK } = redox(F - E, electrons, temp);
           apply(
             "Displacement",
             [donor + "_s", acceptor],
@@ -291,8 +298,15 @@ function evaluate(input: Mixture) {
               nameOf(acceptor) +
               ". Standard cell potential = " +
               sig(F - E) +
-              " V. Assumes no passivation.",
+              " V. ΔG° ≈ " +
+              sig(deltaG) +
+              " kJ/mol and log₁₀ K ≈ " +
+              sig(logK) +
+              " for " +
+              electrons +
+              " transferred electrons. Assumes constant potential and no passivation.",
           );
+        }
       }
     }
     if (steps.length === before) break;
@@ -333,7 +347,7 @@ function evaluate(input: Mixture) {
     (q.Cu && q.I) ||
     (q.Ag && q.OH) ||
     (q.H && keys.some((k) => k.endsWith("_s"))) ||
-    (q.OH && q["Zn(OH)₂_s"]) ||
+    (q.OH > 1e-4 * ml && q["Zn(OH)₂_s"]) ||
     (q.CO3 && (q.Cu || q.Fe3))
   );
   if (unknown)

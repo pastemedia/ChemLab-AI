@@ -1,3 +1,4 @@
+import { StructureView } from "./structure-view";
 import React, { useState } from "react";
 import {
   ArrowLeft,
@@ -101,6 +102,7 @@ export function Explorer({
   initial: string;
   dose: (i: number) => void;
 }) {
+  const [structure, view] = useState<string | null>(null);
   const [id, set] = useState(initial),
     [history, save] = useState<string[]>([]),
     [query, search] = useState(""),
@@ -109,6 +111,7 @@ export function Explorer({
     [calc, show] = useState(false);
   const current = G.get(id) || G.get("stock:CuSO₄");
   function go(next: string) {
+    view(null);
     if (next !== id) save([...history, id]);
     set(next);
     show(false);
@@ -128,6 +131,16 @@ export function Explorer({
       (a, b) =>
         Number(normal(b.formula) === normal(query)) -
         Number(normal(a.formula) === normal(query)),
+    );
+  if (structure !== null)
+    return (
+      <div className="graph">
+        <button onClick={() => view(null)}>
+          <ArrowLeft />
+          Back to graph
+        </button>
+        <StructureView initial={structure} entry={current} go={go} />
+      </div>
     );
   return (
     <div className="graph">
@@ -173,6 +186,9 @@ export function Explorer({
         <CalculatorView go={go} />
       ) : query ? (
         <section className="matches">
+          <button onClick={() => view(query)}>
+            Search PubChem for “{query}”
+          </button>
           {found.map((e) => (
             <button key={e.id} onClick={() => go(e.id)}>
               <b>{e.formula}</b>
@@ -204,6 +220,7 @@ export function Explorer({
               <GitCompare />
               {compare ? "Graph" : "Compare"}
             </button>
+            <button onClick={() => view(current.name)}>Structure</button>
             {current.stock !== undefined && (
               <button className="primary" onClick={() => dose(current.stock!)}>
                 Add to lab

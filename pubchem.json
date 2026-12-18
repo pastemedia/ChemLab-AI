@@ -1,0 +1,186 @@
+{
+  "PropertyTable": {
+    "Properties": [
+      {
+        "CID": 702,
+        "MolecularFormula": "C2H6O",
+        "MolecularWeight": "46.07",
+        "SMILES": "CCO",
+        "InChIKey": "LFQSCWFLJHTTHZ-UHFFFAOYSA-N",
+        "IUPACName": "ethanol",
+        "Title": "Ethanol"
+      },
+      {
+        "CID": 962,
+        "MolecularFormula": "H2O",
+        "MolecularWeight": "18.015",
+        "SMILES": "O",
+        "InChIKey": "XLYOFNOQVPJJNP-UHFFFAOYSA-N",
+        "IUPACName": "oxidane",
+        "Title": "Water"
+      },
+      {
+        "CID": 887,
+        "MolecularFormula": "CH4O",
+        "MolecularWeight": "32.042",
+        "SMILES": "CO",
+        "InChIKey": "OKKJLVBELUTLKV-UHFFFAOYSA-N",
+        "IUPACName": "methanol",
+        "Title": "Methanol"
+      },
+      {
+        "CID": 24462,
+        "MolecularFormula": "CuO4S",
+        "MolecularWeight": "159.61",
+        "SMILES": "[O-]S(=O)(=O)[O-].[Cu+2]",
+        "InChIKey": "ARUVKPQLZAKDPS-UHFFFAOYSA-L",
+        "IUPACName": "copper sulfate",
+        "Title": "Copper Sulfate"
+      },
+      {
+        "CID": 14798,
+        "MolecularFormula": "HNaO",
+        "MolecularWeight": "39.997",
+        "SMILES": "[OH-].[Na+]",
+        "InChIKey": "HEMHJVSKTPXQMS-UHFFFAOYSA-M",
+        "IUPACName": "sodium hydroxide",
+        "Title": "Sodium Hydroxide"
+      },
+      {
+        "CID": 5234,
+        "MolecularFormula": "ClNa",
+        "MolecularWeight": "58.44",
+        "SMILES": "[Na+].[Cl-]",
+        "InChIKey": "FAPWRFPIFSIZLT-UHFFFAOYSA-M",
+        "IUPACName": "sodium chloride",
+        "Title": "Sodium Chloride"
+      },
+      {
+        "CID": 313,
+        "MolecularFormula": "ClH",
+        "MolecularWeight": "36.46",
+        "SMILES": "Cl",
+        "InChIKey": "VEXZGXHMUGYJMC-UHFFFAOYSA-N",
+        "IUPACName": "chlorane",
+        "Title": "Hydrochloric Acid"
+      },
+      {
+        "CID": 176,
+        "MolecularFormula": "C2H4O2",
+        "MolecularWeight": "60.05",
+        "SMILES": "CC(=O)O",
+        "InChIKey": "QTBSBXVTEAMEQO-UHFFFAOYSA-N",
+        "IUPACName": "acetic acid",
+        "Title": "Acetic Acid"
+      },
+      {
+        "CID": 2519,
+        "MolecularFormula": "C8H10N4O2",
+        "MolecularWeight": "194.19",
+        "SMILES": "CN1C=NC2=C1C(=O)N(C(=O)N2C)C",
+        "InChIKey": "RYYVLZVUVIJVGH-UHFFFAOYSA-N",
+        "IUPACName": "1,3,7-trimethylpurine-2,6-dione",
+        "Title": "Caffeine"
+      },
+      {
+        "CID": 2244,
+        "MolecularFormula": "C9H8O4",
+        "MolecularWeight": "180.16",
+        "SMILES": "CC(=O)OC1=CC=CC=C1C(=O)O",
+        "InChIKey": "BSYNRYMUTXBXSQ-UHFFFAOYSA-N",
+        "IUPACName": "2-acetyloxybenzoic acid",
+        "Title": "Aspirin"
+      },
+      {
+        "CID": 5793,
+        "MolecularFormula": "C6H12O6",
+        "MolecularWeight": "180.16",
+        "SMILES": "C([C@@H]1[C@H]([C@@H]([C@H](C(O1)O)O)O)O)O",
+        "InChIKey": "WQZGKKKJIJFFOK-GASJEMHNSA-N",
+        "IUPACName": "(3R,4S,5S,6R)-6-(hydroxymethyl)oxane-2,3,4,5-tetrol",
+        "Title": "D-Glucose"
+      },
+      {
+        "CID": 1118,
+        "MolecularFormula": "H2O4S",
+        "MolecularWeight": "98.08",
+        "SMILES": "OS(=O)(=O)O",
+        "InChIKey": "QAOWNCQODCNURD-UHFFFAOYSA-N",
+        "IUPACName": "sulfuric acid",
+        "Title": "Sulfuric Acid"
+      },
+      {
+        "CID": 180,
+        "MolecularFormula": "C3H6O",
+        "MolecularWeight": "58.08",
+        "SMILES": "CC(=O)C",
+        "InChIKey": "CSCPPACGZOOCGX-UHFFFAOYSA-N",
+        "IUPACName": "propan-2-one",
+        "Title": "Acetone"
+      },
+      {
+        "CID": 1001,
+        "MolecularFormula": "C8H11N",
+        "MolecularWeight": "121.18",
+        "SMILES": "C1=CC=C(C=C1)CCN",
+        "InChIKey": "BHHGXPLMPWCGHP-UHFFFAOYSA-N",
+        "IUPACName": "2-phenylethanamine",
+        "Title": "Phenethylamine"
+      },
+      {
+        "CID": 977,
+        "MolecularFormula": "O2",
+        "MolecularWeight": "31.999",
+        "SMILES": "O=O",
+        "InChIKey": "MYMOFIZGZYHOMD-UHFFFAOYSA-N",
+        "IUPACName": "molecular oxygen",
+        "Title": "Oxygen"
+      },
+      {
+        "CID": 297,
+        "MolecularFormula": "CH4",
+        "MolecularWeight": "16.043",
+        "SMILES": "C",
+        "InChIKey": "VNWKTOKETHGBQD-UHFFFAOYSA-N",
+        "IUPACName": "methane",
+        "Title": "Methane"
+      },
+      {
+        "CID": 222,
+        "MolecularFormula": "H3N",
+        "MolecularWeight": "17.031",
+        "SMILES": "N",
+        "InChIKey": "QGZKDVFQNNGYKY-UHFFFAOYSA-N",
+        "IUPACName": "azane",
+        "Title": "Ammonia"
+      },
+      {
+        "CID": 241,
+        "MolecularFormula": "C6H6",
+        "MolecularWeight": "78.11",
+        "SMILES": "C1=CC=CC=C1",
+        "InChIKey": "UHOVQNZJYSORNB-UHFFFAOYSA-N",
+        "IUPACName": "benzene",
+        "Title": "Benzene"
+      },
+      {
+        "CID": 10340,
+        "MolecularFormula": "CNa2O3",
+        "MolecularWeight": "105.988",
+        "SMILES": "C(=O)([O-])[O-].[Na+].[Na+]",
+        "InChIKey": "CDBYLPFSWZWCQE-UHFFFAOYSA-L",
+        "IUPACName": "disodium;carbonate",
+        "Title": "Sodium Carbonate"
+      },
+      {
+        "CID": 1119,
+        "MolecularFormula": "O2S",
+        "MolecularWeight": "64.07",
+        "SMILES": "O=S=O",
+        "InChIKey": "RAHZWNYVWXNFOC-UHFFFAOYSA-N",
+        "IUPACName": "sulfur dioxide",
+        "Title": "Sulfur Dioxide"
+      }
+    ]
+  }
+}

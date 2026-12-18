@@ -1,3 +1,4 @@
+import { pKw, aqueous, redox, equilibrate } from "./equilibrium.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { add, ph, library, vessel, transfer, tint } from "./chemistry.ts";
@@ -10,9 +11,9 @@ const dose = (a, f, n = 10) => {
 test("equivalence, temperature rise and subsequent base excess", () => {
   const a = make();
   dose(a, "HCl");
-  assert.equal(ph(a), 1);
+  assert.ok(Math.abs(ph(a) - 1) < 1e-7);
   dose(a, "NaOH");
-  assert.equal(ph(a), 7);
+  assert.ok(Math.abs(ph(a) - pKw(a.temp) / 2) < 1e-7);
   assert.ok(a.temp > 22);
   dose(a, "KOH");
   assert.ok(ph(a) > 12);
@@ -38,13 +39,16 @@ test("precipitation, decanting, acid redissolution", () => {
     b = make();
   dose(a, "CuSO₄");
   dose(a, "NaOH", 20);
-  assert.equal(a.q["Cu(OH)₂_s"], 1);
+  assert.ok(a.q["Cu(OH)₂_s"] < 1 && a.q["Cu(OH)₂_s"] > 0.9999);
+  assert.ok(
+    Math.abs(((a.q.Cu / a.ml) * (a.q.OH / a.ml) ** 2) / 2.2e-20 - 1) < 1e-6,
+  );
   transfer(a, b, 15);
   assert.equal(b.q.SO4, 0.5);
   assert.equal(a.q.SO4, 0.5);
   assert.equal(b.q["Cu(OH)₂_s"], undefined);
   dose(a, "HCl", 20);
-  assert.equal(a.q.Cu, 1);
+  assert.ok(Math.abs(a.q.Cu + b.q.Cu - 1) < 1e-9);
 });
 test("metal displacement conserves metal atoms", () => {
   const a = make();
@@ -217,7 +221,7 @@ test("weak acid titration, unsupported chemistry and freezing", () => {
   assert.ok(c.frozen);
   assert.throws(() => dose(c, "NaCl"));
   bath(c, 5);
-  assert.equal(ph(c), 7);
+  assert.ok(Math.abs(ph(c) - pKw(5) / 2) < 1e-7);
 });
 test("each reaction conserves atoms and charge across all pairs", () => {
   const total = (terms) => {
@@ -268,4 +272,49 @@ test("molecular examples require matching spectator ions", () => {
       .steps[0].molecular,
     undefined,
   );
+});
+
+import { classify, explainSample, predict } from "./tutor.ts";
+test("two precipitates share a finite supply of silver ions", () => {
+  const r = AlchemistEngine.evaluate({
+    q: { Ag: 1, Cl: 1, Br: 1, Na: 2, NO3: 1 },
+    temp: 25,
+    ml: 50,
+  });
+  const q = r.q;
+  assert.equal(r.notes.length, 0);
+  assert.ok(Math.abs(q.Ag + q.AgCl_s + q.AgBr_s - 1) < 1e-9);
+  assert.ok(Math.abs((q.Ag * q.Br) / 2500 / 5.4e-13 - 1) < 1e-7);
+  assert.ok(Math.abs((q.Ag * q.Cl) / 2500 / 1.8e-10 - 1) < 1e-7);
+});
+test("dilution dissolves an existing precipitate, preserving atoms", () => {
+  const r = AlchemistEngine.evaluate({
+    q: { AgCl_s: 0.001 },
+    temp: 25,
+    ml: 200,
+  });
+  assert.equal(r.steps[0].kind, "Dissolution");
+  assert.equal(r.q.AgCl_s, undefined);
+  assert.equal(r.q.Ag, 0.001);
+  assert.equal(r.q.Cl, 0.001);
+});
+test("neutral water varies with temperature and redox energy has the expected sign", () => {
+  assert.equal(aqueous({ q: {}, temp: 25, ml: 10 }).ph, 7);
+  assert.ok(Math.abs(aqueous({ q: {}, temp: 50, ml: 10 }).ph - 6.63) < 1e-8);
+  const { deltaG, logK } = redox(1.103, 2, 25);
+  assert.ok(Math.abs(deltaG + 212.84) < 0.1 && Math.abs(logK - 37.29) < 0.05);
+});
+test("tutor routes local questions to a separate quantitative prediction", () => {
+  const v = make();
+  dose(v, "CuSO₄", 25);
+  const old = structuredClone(v);
+  const copy = predict(v, 1, 50);
+  assert.deepEqual(v, old);
+  assert.equal(classify("Why did a solid form?"), "solid");
+  assert.equal(classify("What is the pH?"), "acid");
+  assert.equal(classify("functional groups of ethanol"), "structure");
+  assert.match(explainSample(copy, "yield"), /0.2439/);
+  assert.match(explainSample(copy, "solid"), /Ksp/);
+  assert.throws(() => predict(v, 0, 260));
+  assert.deepEqual(v, old);
 });
