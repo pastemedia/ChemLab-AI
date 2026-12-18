@@ -1,0 +1,271 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { add, ph, library, vessel, transfer, tint } from "./chemistry.ts";
+const make = () => vessel("Beaker", 1, 0, 0);
+const dose = (a, f, n = 10) => {
+  const i = library.findIndex((e) => e[0] === f);
+  assert.ok(i >= 0, f);
+  add(a, i, n);
+};
+test("equivalence, temperature rise and subsequent base excess", () => {
+  const a = make();
+  dose(a, "HCl");
+  assert.equal(ph(a), 1);
+  dose(a, "NaOH");
+  assert.equal(ph(a), 7);
+  assert.ok(a.temp > 22);
+  dose(a, "KOH");
+  assert.ok(ph(a) > 12);
+});
+test("indicator responds to neutralisation", () => {
+  const a = make();
+  dose(a, "NaOH");
+  dose(a, "PhPh", 1);
+  const pink = tint(a);
+  dose(a, "HCl");
+  assert.notEqual(tint(a), pink);
+});
+test("carbonate releases gas on second equivalent", () => {
+  const a = make();
+  dose(a, "Na₂CO₃");
+  dose(a, "HCl");
+  assert.equal(a.gas, 0);
+  dose(a, "HCl");
+  assert.equal(a.gas, 1);
+});
+test("precipitation, decanting, acid redissolution", () => {
+  const a = make(),
+    b = make();
+  dose(a, "CuSO₄");
+  dose(a, "NaOH", 20);
+  assert.equal(a.q["Cu(OH)₂_s"], 1);
+  transfer(a, b, 15);
+  assert.equal(b.q.SO4, 0.5);
+  assert.equal(a.q.SO4, 0.5);
+  assert.equal(b.q["Cu(OH)₂_s"], undefined);
+  dose(a, "HCl", 20);
+  assert.equal(a.q.Cu, 1);
+});
+test("metal displacement conserves metal atoms", () => {
+  const a = make();
+  dose(a, "AgNO₃");
+  dose(a, "Cu", 1);
+  assert.equal(a.q.Ag_s, 1);
+  assert.equal(a.q.Cu, 0.5);
+  assert.equal(a.q.Cu_s, 0.5);
+});
+test("invalid transfers leave both vessels unchanged", () => {
+  const a = make(),
+    b = make();
+  dose(a, "NaCl", 100);
+  dose(b, "H₂O", 240);
+  const old = structuredClone([a, b]);
+  for (const n of [NaN, 0, -1, 15, 200]) assert.throws(() => transfer(a, b, n));
+  assert.deepEqual([a, b], old);
+});
+test("salt saturation and dilution", () => {
+  const a = make();
+  dose(a, "NaCl (s)", 10);
+  dose(a, "H₂O", 1);
+  assert.ok(a.q.salt_s > 3);
+  dose(a, "H₂O");
+  assert.equal(a.q.Na, 10);
+});
+test("reagent pair coverage and charge conservation", () => {
+  const charge = {
+    Br: -1,
+    Li: 1,
+    Sr: 2,
+    Ac: -1,
+    Na: 1,
+    K: 1,
+    H: 1,
+    Ag: 1,
+    Cu: 2,
+    Mg: 2,
+    Fe: 2,
+    Fe3: 3,
+    Ba: 2,
+    Zn: 2,
+    Ca: 2,
+    Cl: -1,
+    OH: -1,
+    SO4: -2,
+    NO3: -1,
+    CO3: -2,
+    HCO3: -1,
+    I: -1,
+    MnO4: -1,
+  };
+  let count = 0;
+  for (let i = 0; i < library.length; i++)
+    for (let j = 0; j < library.length; j++) {
+      let v = make();
+      add(v, i, 7);
+      add(v, j, 11);
+      if (i < j && v.events.some((e) => !e.startsWith("Dissolution"))) count++;
+      let sum = 0;
+      for (let [k, n] of Object.entries(v.q)) {
+        assert.ok(n > 0);
+        sum += n * (charge[k] || 0);
+      }
+      assert.ok(Math.abs(sum) < 1e-8, [i, j, sum].join(","));
+    }
+  assert.ok(count >= 25);
+  console.log(count, "unique reacting pairs");
+});
+
+import { cue, synth } from "./effects.ts";
+test("animation flags follow the current reaction and not stale history", () => {
+  const v = make();
+  dose(v, "HCl");
+  dose(v, "NaHCO₃");
+  assert.ok(cue("Pour", v).gas);
+  assert.equal(cue("Stir").gas, false);
+  dose(v, "CuSO₄");
+  dose(v, "KOH");
+  assert.equal(cue("Pour", v).gas, false);
+  assert.ok(cue("Pour", v).settle);
+});
+test("all sound cues have an audible signal with headroom", () => {
+  for (const action of ["Stir", "Pour", "Heat", "Cool", "Solid"]) {
+    const samples = synth(cue(action));
+    const peak = samples.reduce((m, x) => Math.max(m, Math.abs(x)), 0);
+    assert.ok(peak > 0.02 && peak < 1);
+  }
+});
+
+import { ChemGraph, records, stockIds } from "./graph.ts";
+import { parseFormula, balance } from "./formula.ts";
+import { AlchemistEngine } from "./engine.ts";
+import { bath } from "./chemistry.ts";
+test("element and compound coverage, graph integrity and stock composition", () => {
+  const all = [...records.values()];
+  assert.equal(all.filter((e) => e.kind === "Element").length, 118);
+  assert.ok(
+    new Set(
+      all
+        .filter((e) => !e.charge && Object.keys(e.counts).length > 1)
+        .map((e) => e.formula),
+    ).size >= 100,
+  );
+  for (const e of all) {
+    assert.ok(e.mass > 0);
+    for (const l of ChemGraph.related(e.id))
+      assert.ok(l.entry.links.some((link) => link.id === e.id));
+  }
+  for (const [i, key] of stockIds.entries()) {
+    const e = ChemGraph.get(key);
+    assert.equal(e.stock, i);
+    if (!e.links.some((l) => l.label === "Dissociates into")) continue;
+    const v = make();
+    add(v, i, 10);
+    const atoms = {};
+    for (const [k, n] of Object.entries(v.q)) {
+      for (const [a, c] of Object.entries(ChemGraph.get(k).counts))
+        atoms[a] = (atoms[a] || 0) + n * c;
+    }
+    assert.deepEqual(atoms, e.counts, key);
+  }
+});
+test("nested groups, hydrates, explicit charges and invalid syntax", () => {
+  assert.deepEqual(parseFormula("K4[Fe(CN)6]").counts, {
+    K: 4,
+    Fe: 1,
+    C: 6,
+    N: 6,
+  });
+  assert.ok(Math.abs(parseFormula("CuSO₄·5H₂O").mass - 249.68) < 0.02);
+  assert.equal(parseFormula("SO4^2-").charge, -2);
+  assert.equal(parseFormula("Fe³⁺").charge, 3);
+  for (const bad of ["Xx", "Na0", "H2O)", "(NaCl", "...", "5H2O", "Li()"])
+    assert.throws(() => parseFormula(bad));
+  assert.deepEqual(
+    balance(["Fe", "O2"].map(parseFormula), ["Fe2O3"].map(parseFormula)),
+    [4, 3, 2],
+  );
+});
+test("copper hydroxide yield, spectator ions and threshold", () => {
+  const a = make();
+  dose(a, "CuSO₄", 25);
+  dose(a, "NaOH", 50);
+  assert.ok(Math.abs(a.steps[0].outputs[0].grams - 0.2439) < 0.0001);
+  assert.deepEqual(
+    a.steps[0].inputs.map((t) => t.coefficient),
+    [1, 2],
+  );
+  assert.equal(a.q.SO4, 2.5);
+  assert.equal(a.q.Na, 5);
+  const sample = { q: { Ag: 1e-5, Cl: 1e-5 }, ml: 100, temp: 25 };
+  const r = AlchemistEngine.evaluate(sample);
+  assert.equal(r.steps.length, 0);
+  assert.match(r.notes.join(""), /does not exceed/);
+  assert.notEqual(r.q, sample.q);
+});
+test("weak acid titration, unsupported chemistry and freezing", () => {
+  const a = make();
+  dose(a, "CH₃COOH");
+  assert.ok(Math.abs(ph(a) - 2.88) < 0.02);
+  dose(a, "NaOH", 5);
+  assert.ok(Math.abs(ph(a) - 4.745) < 0.01);
+  const b = make();
+  dose(b, "KMnO₄");
+  assert.equal(b.status, "unknown");
+  const c = make();
+  dose(c, "H₂O");
+  bath(c, -5);
+  assert.ok(c.frozen);
+  assert.throws(() => dose(c, "NaCl"));
+  bath(c, 5);
+  assert.equal(ph(c), 7);
+});
+test("each reaction conserves atoms and charge across all pairs", () => {
+  const total = (terms) => {
+    const sums = { charge: 0 };
+    for (const t of terms) {
+      const e = ChemGraph.get(t.id);
+      sums.charge += t.coefficient * e.charge;
+      for (const [element, n] of Object.entries(e.counts))
+        sums[element] = (sums[element] || 0) + t.coefficient * n;
+    }
+    return sums;
+  };
+  for (let i = 0; i < library.length; i++)
+    for (let j = i; j < library.length; j++) {
+      const v = make();
+      add(v, i, 10);
+      add(v, j, 20);
+      for (const s of v.steps)
+        assert.deepEqual(total(s.inputs), total(s.outputs), s.equation);
+    }
+});
+import { start, upgrade } from "./data.ts";
+test("legacy lab data retains quantities and text explanations", () => {
+  const old = start();
+  delete old.selected;
+  old.items[0].events = ["Precipitation|legacy equation|legacy explanation"];
+  for (const a of old.items) {
+    delete a.steps;
+    delete a.notes;
+    delete a.status;
+    delete a.frozen;
+  }
+  const restored = upgrade(old);
+  assert.equal(restored.selected, 0);
+  assert.deepEqual(restored.items[0].q, old.items[0].q);
+  assert.deepEqual(restored.items[0].events, old.items[0].events);
+  assert.deepEqual(restored.items[0].steps, []);
+  dose(restored.items[0], "NaOH");
+  assert.equal(restored.items[0].steps[0].kind, "Precipitation");
+});
+test("molecular examples require matching spectator ions", () => {
+  const v = make();
+  dose(v, "CuSO₄", 25);
+  dose(v, "NaOH", 50);
+  assert.equal(v.steps[0].molecular, "CuSO₄ + 2NaOH → Cu(OH)₂ + Na₂SO₄");
+  assert.equal(
+    AlchemistEngine.evaluate({ q: { Cu: 1, OH: 2 }, ml: 100, temp: 22 })
+      .steps[0].molecular,
+    undefined,
+  );
+});
