@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Network, NotebookPen, Trash2 } from "lucide-react";
+import { Download, Network, NotebookPen, Trash2 } from "lucide-react";
 import {
   add,
   bath,
@@ -10,11 +10,139 @@ import {
   vessel,
   type Vessel,
 } from "../chemistry.ts";
-import { analyzeWithInstrument } from "../instruments.ts";
+import {
+  analyzeWithInstrument,
+  type InstrumentPlot as InstrumentPlotData,
+  type InstrumentReport,
+} from "../instruments.ts";
 import type { Lab } from "../data.ts";
 import type { Action } from "../effects.ts";
 
 const DRY_SOLVENTS = ["Ethanol", "Methanol", "Acetone", "Benzene"];
+
+function downloadFile(filename: string, content: string, mime: string) {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function reportToCsv(report: InstrumentReport) {
+  const esc = (s: string) => `"${String(s).replace(/"/g, '""')}"`;
+  const lines = ["Section,Name,Detail,Value"];
+  for (const m of report.metrics) lines.push(["Metric", m.label, "", m.value].map(esc).join(","));
+  for (const r of report.rows) lines.push(["Row", r.name, r.detail, r.value].map(esc).join(","));
+  if (report.plot) {
+    lines.push("");
+    lines.push([esc(report.plot.xLabel), esc(report.plot.yLabel), esc("Label")].join(","));
+    for (const pt of report.plot.points) {
+      lines.push([pt.x, pt.y, pt.label ?? ""].map((v) => esc(String(v))).join(","));
+    }
+  }
+  return lines.join("\n");
+}
+
+function InstrumentPlot({ plot }: { plot: InstrumentPlotData }) {
+  const width = 560;
+  const height = 190;
+  const padL = 46;
+  const padR = 16;
+  const padT = 16;
+  const padB = 34;
+  const innerW = width - padL - padR;
+  const innerH = height - padT - padB;
+  const xSpan = Math.max(1e-9, plot.xMax - plot.xMin);
+  const ySpan = Math.max(1e-9, plot.yMax - plot.yMin);
+
+  const mapX = (x: number) => {
+    const t = (x - plot.xMin) / xSpan;
+    return padL + (plot.reverseX ? 1 - t : t) * innerW;
+  };
+  const mapY = (y: number) => padT + innerH - ((y - plot.yMin) / ySpan) * innerH;
+
+  const polyline = plot.points
+    .map((pt) => `${mapX(pt.x).toFixed(1)},${mapY(pt.y).toFixed(1)}`)
+    .join(" ");
+  const baselineY = mapY(plot.yMin);
+  const area =
+    plot.kind === "curve" && plot.points.length
+      ? `${mapX(plot.points[0].x).toFixed(1)},${baselineY.toFixed(1)} ${polyline} ${mapX(plot.points[plot.points.length - 1].x).toFixed(1)},${baselineY.toFixed(1)}`
+      : "";
+
+  const xTicks = [0, 0.25, 0.5, 0.75, 1].map((t) =>
+    plot.reverseX ? plot.xMax - t * xSpan : plot.xMin + t * xSpan,
+  );
+  const yTicks = [0, 0.5, 1].map((t) => plot.yMin + t * ySpan);
+
+  return (
+    <div className="instrument-plot">
+      <svg
+        viewBox={`0 0 ${width} ${height}`}
+        role="img"
+        aria-label={`${plot.yLabel} versus ${plot.xLabel} spectrum`}
+      >
+        {yTicks.map((val) => {
+          const y = mapY(val);
+          return (
+            <g key={`y-${val}`}>
+              <line x1={padL} y1={y} x2={width - padR} y2={y} stroke="#e7e4f8" strokeWidth="1" />
+              <text x={padL - 6} y={y + 4} textAnchor="end" fontSize="10" fill="#6b6b88">
+                {val >= 10 ? val.toFixed(0) : val.toFixed(1)}
+              </text>
+            </g>
+          );
+        })}
+        {xTicks.map((val) => {
+          const x = mapX(val);
+          return (
+            <text key={`x-${val}`} x={x} y={height - 18} textAnchor="middle" fontSize="10" fill="#6b6b88">
+              {val >= 100 ? val.toFixed(0) : val.toFixed(1)}
+            </text>
+          );
+        })}
+        <line x1={padL} y1={padT} x2={padL} y2={baselineY} stroke="#b9b5dc" strokeWidth="1" />
+        <line x1={padL} y1={baselineY} x2={width - padR} y2={baselineY} stroke="#b9b5dc" strokeWidth="1" />
+        {plot.kind === "curve" ? (
+          <>
+            {area && <polygon points={area} fill="#7048ec18" />}
+            <polyline fill="none" stroke="#7048ec" strokeWidth="2" points={polyline} />
+          </>
+        ) : (
+          plot.points.map((pt, index) => {
+            const x = mapX(pt.x);
+            const y = mapY(pt.y);
+            return (
+              <g key={`${pt.x}-${index}`}>
+                <line x1={x} y1={baselineY} x2={x} y2={y} stroke="#7048ec" strokeWidth="2.2" />
+                {pt.label && (
+                  <text x={x} y={Math.max(padT + 9, y - 4)} textAnchor="middle" fontSize="9.5" fill="#4c359d">
+                    {pt.label}
+                  </text>
+                )}
+              </g>
+            );
+          })
+        )}
+        <text x={padL + innerW / 2} y={height - 3} textAnchor="middle" fontSize="10.5" fill="#454563">
+          {plot.xLabel}
+        </text>
+        <text
+          x={12}
+          y={padT + innerH / 2}
+          textAnchor="middle"
+          fontSize="10.5"
+          fill="#454563"
+          transform={`rotate(-90 12 ${padT + innerH / 2})`}
+        >
+          {plot.yLabel}
+        </text>
+      </svg>
+    </div>
+  );
+}
 
 export function InstrumentModal({
   instrumentId,
@@ -44,12 +172,29 @@ export function InstrumentModal({
     String(Number((selectedVessel.ml * 0.5).toFixed(2)) || 10),
   );
   const [solventName, setSolventName] = useState("Ethanol");
+  const [msMode, setMsMode] = useState<"ESI+" | "ESI-">("ESI+");
 
-  const report = analyzeWithInstrument(instrumentId, selectedVessel, lab.items);
+  const report = analyzeWithInstrument(instrumentId, selectedVessel, lab.items, {
+    msMode,
+  });
 
   return (
     <section className="instrument">
       <p>{report.subtitle}</p>
+      {instrumentId === "ms" && (
+        <div className="ms-mode" role="group" aria-label="Ionisation polarity">
+          {(["ESI+", "ESI-"] as const).map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              className={msMode === mode ? "chosen" : ""}
+              onClick={() => setMsMode(mode)}
+            >
+              {mode === "ESI+" ? "ESI+ (cations)" : "ESI− (anions)"}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="instrument-metrics">
         {report.metrics.map((metric) => (
           <div key={metric.label}>
@@ -58,6 +203,8 @@ export function InstrumentModal({
           </div>
         ))}
       </div>
+
+      {report.plot && <InstrumentPlot plot={report.plot} />}
 
       {report.rows.length > 0 && (
         <div className="properties instrument-rows">
@@ -168,6 +315,7 @@ export function InstrumentModal({
             type="button"
             onClick={() =>
               onEditLab((targetVessel) => {
+                targetVessel.atmosphere = "N2";
                 onPlayEffect("Stir", targetVessel);
                 return `${report.title}: purged ${targetVessel.label} with N₂`;
               })
@@ -179,6 +327,7 @@ export function InstrumentModal({
             type="button"
             onClick={() =>
               onEditLab((targetVessel) => {
+                targetVessel.atmosphere = "Ar";
                 onPlayEffect("Stir", targetVessel);
                 return `${report.title}: purged ${targetVessel.label} with Ar`;
               })
@@ -198,13 +347,13 @@ export function InstrumentModal({
           disabled={selectedVessel.ml <= 0}
           onClick={() =>
             onEditLab((targetVessel) => {
-              bath(targetVessel, 95);
+              bath(targetVessel, 120, true);
               onPlayEffect("Heat", targetVessel);
-              return `Autoclave heated ${targetVessel.label} to 95 °C`;
+              return `Autoclave heated ${targetVessel.label} to 120 °C (pressurised)`;
             })
           }
         >
-          Run at 95 °C
+          Run at 120 °C (pressurised)
         </button>
       )}
 
@@ -252,21 +401,39 @@ export function InstrumentModal({
         </button>
       )}
 
-      <div className="quick">
-        <button
-          type="button"
-          onClick={() =>
-            onEditLab(() => report.logSummary)
-          }
-        >
+      <div className="quick export-row">
+        <button type="button" onClick={() => onEditLab(() => report.logSummary)}>
           <NotebookPen />
           Record in notebook
         </button>
+        <button
+          type="button"
+          onClick={() =>
+            downloadFile(
+              `${instrumentId}-${selectedVessel.id}.csv`,
+              reportToCsv(report),
+              "text/csv;charset=utf-8",
+            )
+          }
+        >
+          <Download />
+          Export CSV
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            downloadFile(
+              `${instrumentId}-${selectedVessel.id}.json`,
+              JSON.stringify(report, null, 2),
+              "application/json",
+            )
+          }
+        >
+          <Download />
+          Export JSON
+        </button>
         {["nmr", "ftir", "ms"].includes(instrumentId) && (
-          <button
-            type="button"
-            onClick={() => onOpenGraph("stock:CuSO₄")}
-          >
+          <button type="button" onClick={() => onOpenGraph("stock:CuSO₄")}>
             <Network />
             Open ChemGraph
           </button>

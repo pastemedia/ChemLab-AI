@@ -1,9 +1,11 @@
 import React, { useEffect, useRef } from "react";
-import { ArrowRight, Network, Printer, Save, X } from "lucide-react";
+import { ArrowRight, Download, Network, Printer, Save, X } from "lucide-react";
 import {
   add,
   bath,
+  extractPhase,
   fmt,
+  isBiphasic,
   library,
   nameOf,
   ph,
@@ -244,6 +246,29 @@ export function LabModals({
                   </option>
                 ))}
             </select>
+            {isBiphasic(selectedVessel) && (
+              <div className="quick">
+                {(["aqueous", "organic"] as const).map((phase) => (
+                  <button
+                    key={phase}
+                    type="button"
+                    onClick={() =>
+                      onEditLab((targetVessel, draftLab) => {
+                        const destination = draftLab.items.find(
+                          (item) => item.id === destinationId,
+                        )!;
+                        extractPhase(targetVessel, destination, phase);
+                        onPlayEffect("Pour", destination);
+                        onSetSelectedId(destination.id);
+                        return `Extracted ${phase} layer from ${targetVessel.label} into ${destination.label}`;
+                      })
+                    }
+                  >
+                    Extract {phase} layer
+                  </button>
+                ))}
+              </div>
+            )}
           </>
         )}
 
@@ -592,10 +617,68 @@ export function LabModals({
               }
             />
             <div className="print">{lab.notes}</div>
-            <button className="primary" onClick={() => window.print()}>
-              <Printer />
-              Print report
-            </button>
+            <div className="quick export-row">
+              <button className="primary" onClick={() => window.print()}>
+                <Printer />
+                Print report
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const blob = new Blob([JSON.stringify(lab, null, 2)], {
+                    type: "application/json",
+                  });
+                  const url = URL.createObjectURL(blob);
+                  const link = document.createElement("a");
+                  link.href = url;
+                  link.download = "chemlab-notebook.json";
+                  link.click();
+                  setTimeout(() => URL.revokeObjectURL(url), 1000);
+                }}
+              >
+                <Download />
+                Export JSON
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const esc = (s: string) => `"${String(s).replace(/"/g, '""')}"`;
+                  const rows = [
+                    "Vessel,Type,Volume_mL,Temp_C,pH,Atmosphere,Contents",
+                    ...lab.items.map((item) =>
+                      [
+                        item.label,
+                        item.type,
+                        item.ml,
+                        item.temp.toFixed(2),
+                        ph(item)?.toFixed(3) ?? "",
+                        item.atmosphere,
+                        Object.entries(item.q)
+                          .map(([id, n]) => `${nameOf(id)}:${fmt(n)}mmol`)
+                          .join("; "),
+                      ]
+                        .map((v) => esc(String(v)))
+                        .join(","),
+                    ),
+                    "",
+                    "Log",
+                    ...lab.log.map((entry) => esc(entry)),
+                  ];
+                  const blob = new Blob([rows.join("\n")], {
+                    type: "text/csv;charset=utf-8",
+                  });
+                  const url = URL.createObjectURL(blob);
+                  const link = document.createElement("a");
+                  link.href = url;
+                  link.download = "chemlab-notebook.csv";
+                  link.click();
+                  setTimeout(() => URL.revokeObjectURL(url), 1000);
+                }}
+              >
+                <Download />
+                Export CSV
+              </button>
+            </div>
             {lab.items.map((item) => (
               <article key={item.id}>
                 <b>

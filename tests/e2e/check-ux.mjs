@@ -125,21 +125,43 @@ try {
   await page.getByText(/Filtered (20|25) mL/).first().waitFor();
   await equipSearch.fill("");
 
-  // Verify live InstrumentModal readouts across analytical, synthesis, and safety categories.
+  // Verify live InstrumentModal readouts, SVG plots, MS polarity toggle, and exports.
   const instrumentChecks = [
-    { search: "UV-Vis", button: /UV-Vis Spectrophotometer/i, heading: "UV-Vis Spectrophotometer" },
-    { search: "AAS / ICP-MS", button: /AAS \/ ICP-MS/i, heading: "AAS / ICP-MS" },
-    { search: "Rotary Evaporator", button: /Rotary Evaporator \(Rotavap\)/i, heading: "Rotary Evaporator (Rotavap)" },
-    { search: "Hazardous Waste", button: /Hazardous Waste Containers/i, heading: "Hazardous Waste Containers" },
+    { search: "UV-Vis", button: /UV-Vis Spectrophotometer/i, heading: "UV-Vis Spectrophotometer", expectPlot: true },
+    { search: "Mass Spectrometer", button: /Mass Spectrometer \(MS\)/i, heading: "Mass Spectrometer (MS)", expectPlot: true },
+    { search: "AAS / ICP-MS", button: /AAS \/ ICP-MS/i, heading: "AAS / ICP-MS", expectPlot: false },
+    { search: "Rotary Evaporator", button: /Rotary Evaporator \(Rotavap\)/i, heading: "Rotary Evaporator (Rotavap)", expectPlot: false },
+    { search: "Hazardous Waste", button: /Hazardous Waste Containers/i, heading: "Hazardous Waste Containers", expectPlot: false },
   ];
   for (const check of instrumentChecks) {
     await equipSearch.fill(check.search);
     await page.getByRole("button", { name: check.button }).first().click();
     await page.getByRole("heading", { name: check.heading }).waitFor();
     await page.locator(".instrument-metrics strong").first().waitFor();
+    await page.getByRole("button", { name: "Export CSV", exact: true }).waitFor();
+    await page.getByRole("button", { name: "Export JSON", exact: true }).waitFor();
+    if (check.expectPlot) {
+      await page.locator(".instrument-plot svg").waitFor();
+    }
+    if (check.heading === "Mass Spectrometer (MS)") {
+      await page.getByRole("button", { name: "ESI− (anions)", exact: true }).click();
+      await page.getByText(/LC-MS \(ESI-\)/).waitFor();
+    }
     await click("Close");
   }
+
+  // Verify Schlenk Line purge persists N₂ atmosphere badge in Inspector.
+  await equipSearch.fill("Schlenk Line");
+  await page.getByRole("button", { name: /Schlenk Line/i }).first().click();
+  await page.getByRole("button", { name: "Purge with N₂", exact: true }).click();
+  await page.getByText("N₂ atmosphere").waitFor();
   await equipSearch.fill("");
+
+  // Verify Notebook export buttons.
+  await click("Notebook");
+  await page.getByRole("button", { name: "Export JSON", exact: true }).waitFor();
+  await page.getByRole("button", { name: "Export CSV", exact: true }).waitFor();
+  await click("Close");
 
   // 5. Mobile header touch targets at 390x844 and zero overflow at 360x800.
   await page.setViewportSize({ width: 390, height: 844 });

@@ -1,5 +1,11 @@
 import { equilibrate, redox } from "./equilibrium.ts";
-import { ChemGraph as G, nameOf, records, library } from "./graph.ts";
+import {
+  ChemGraph as G,
+  nameOf,
+  PURE_LIQUID_PROPS,
+  records,
+  library,
+} from "./graph.ts";
 import { balance } from "./formula.ts";
 
 type Term = {
@@ -151,6 +157,29 @@ const HAZARD_SPECIES = new Set([
   "Zn",
 ]);
 
+const DISPLACEMENT_HEAT: Record<string, number> = {
+  "Zn/Cu": 217,
+  "Fe/Cu": 152,
+  "Cu/Ag": 147,
+  "Zn/Ag": 364,
+  "Fe/Ag": 299,
+  "Zn/Fe": 65,
+};
+
+function computeWaterMl(quantities: Mixture["q"], totalMl: number) {
+  let nonWater = 0;
+  for (const [id, mmol] of Object.entries(quantities)) {
+    const prop = PURE_LIQUID_PROPS[id];
+    if (!prop) continue;
+    const mass = G.get(id)?.mass ?? 0;
+    if (mass > 0 && prop.density > 0) {
+      nonWater += (mmol * mass) / (prop.density * 1000);
+    }
+  }
+  const w = totalMl - nonWater;
+  return w > 1e-9 ? w : 0;
+}
+
 function evaluate(mixture: Mixture) {
   if (
     !Number.isFinite(mixture.ml) ||
@@ -163,6 +192,7 @@ function evaluate(mixture: Mixture) {
 
   const quantities = { ...mixture.q };
   const volumeMl = mixture.ml;
+  const waterMl = computeWaterMl(quantities, volumeMl);
   let temp = mixture.temp;
   let gas = 0;
   const steps: Step[] = [];
@@ -181,7 +211,7 @@ function evaluate(mixture: Mixture) {
     maxExtent = Infinity,
     heatPerMol = 0,
   ) {
-    if (!volumeMl || !left.every(isPresent)) return false;
+    if (!waterMl || !left.every(isPresent)) return false;
 
     const coeffs = getCoefficients(left, right);
     const molecular =
@@ -213,12 +243,12 @@ function evaluate(mixture: Mixture) {
       if (quantities[id] <= 0) delete quantities[id];
     }
     for (const { id, mmol } of outputs) {
-      if (id === "CO2") gas += mmol;
+      if (id === "CO2" || id === "H2") gas += mmol;
       else if (id !== "H2O") quantities[id] = (quantities[id] || 0) + mmol;
     }
 
     const heat = extent * heatPerMol;
-    temp += heat / (G.water.capacity * volumeMl);
+    temp += heat / (G.water.capacity * Math.max(volumeMl, waterMl));
 
     const formatSide = (terms: Term[]) =>
       terms
@@ -226,7 +256,7 @@ function evaluate(mixture: Mixture) {
           (term) =>
             (term.coefficient === 1 ? "" : String(term.coefficient)) +
             nameOf(term.id) +
-            (term.id === "CO2" ? " ↑" : ""),
+            (term.id === "CO2" || term.id === "H2" ? " ↑" : ""),
         )
         .join(" + ");
 
@@ -244,9 +274,9 @@ function evaluate(mixture: Mixture) {
     return true;
   }
 
-  if (quantities.salt_s && volumeMl) {
+  if (quantities.salt_s && waterMl) {
     const saturationRoom =
-      (6.1 + 0.004 * (temp - 20)) * volumeMl -
+      (6.1 + 0.004 * (temp - 20)) * waterMl -
       Math.max(quantities.Na || 0, quantities.Cl || 0);
     applyStep(
       "Dissolution",
@@ -257,7 +287,7 @@ function evaluate(mixture: Mixture) {
     );
   }
 
-  if (volumeMl) {
+  if (waterMl) {
     for (const [hydrateId, cationId] of [
       ["ref:CuSO4·5H2O", "Cu"],
       ["ref:MgSO4·7H2O", "Mg"],
@@ -274,7 +304,7 @@ function evaluate(mixture: Mixture) {
     }
   }
 
-  for (let pass = 0; volumeMl && pass < 8; pass++) {
+  for (let pass = 0; waterMl && pass < 8; pass++) {
     const stepsBefore = steps.length;
     applyStep(
       "Neutralisation",
@@ -289,6 +319,24 @@ function evaluate(mixture: Mixture) {
       ["HAc", "OH"],
       ["Ac", "H2O"],
       "Acetic acid donates a proton to hydroxide.",
+      Infinity,
+      56.1,
+    );
+    applyStep(
+      "Proton transfer",
+      ["ref:NH3", "H"],
+      ["NH4"],
+      "Ammonia accepts a proton to form ammonium.",
+      Infinity,
+      52.2,
+    );
+    applyStep(
+      "Proton transfer",
+      ["NH4", "OH"],
+      ["ref:NH3", "H2O"],
+      "Hydroxide deprotonates ammonium to ammonia and water.",
+      Infinity,
+      3.6,
     );
     applyStep("Proton transfer", ["H", "Ac"], ["HAc"], "Acetate accepts a proton.");
     applyStep(
@@ -322,6 +370,62 @@ function evaluate(mixture: Mixture) {
       "Hydroxide removes a proton from bicarbonate.",
     );
 
+    // Coordination complexes & amphoteric dissolution.
+    applyStep(
+      "Dissociation",
+      ["Cu(NH3)4", "H"],
+      ["Cu", "NH4"],
+      "Acid protonates the ammine ligands and dissociates the copper(II) complex.",
+    );
+    applyStep(
+      "Complexation",
+      ["Cu", "ref:NH3"],
+      ["Cu(NH3)4"],
+      "Ammonia coordinates copper(II) to form deep royal-blue tetraamminecopper(II).",
+      Infinity,
+      84,
+    );
+    applyStep(
+      "Complexation",
+      ["Cu(OH)₂_s", "ref:NH3"],
+      ["Cu(NH3)4", "OH"],
+      "Excess ammonia dissolves copper(II) hydroxide into tetraamminecopper(II).",
+    );
+    applyStep(
+      "Precipitation",
+      ["Zn(OH)4", "H"],
+      ["Zn(OH)₂_s", "H2O"],
+      "Acid neutralises tetrahydroxozincate(II) back to zinc hydroxide.",
+    );
+    if (quantities.OH && quantities.OH / waterMl > 0.05) {
+      applyStep(
+        "Complexation",
+        ["Zn(OH)₂_s", "OH"],
+        ["Zn(OH)4"],
+        "Amphoteric zinc hydroxide dissolves in excess hydroxide as tetrahydroxozincate(II).",
+      );
+    }
+
+    // Active metals evolve hydrogen gas with strong acid (H⁺/H₂, E° = 0.000 V).
+    if (quantities.H) {
+      applyStep(
+        "Gas evolution",
+        ["Zn_s", "H"],
+        ["Zn", "H2"],
+        "Zinc reduces H⁺ (E°cell = +0.763 V), releasing hydrogen gas.",
+        Infinity,
+        153.9,
+      );
+      applyStep(
+        "Gas evolution",
+        ["Fe_s", "H"],
+        ["Fe", "H2"],
+        "Iron reduces H⁺ (E°cell = +0.440 V), releasing hydrogen gas.",
+        Infinity,
+        89.1,
+      );
+    }
+
     for (const solidDef of G.solids) {
       if (solidDef.b === "OH") {
         applyStep(
@@ -344,7 +448,7 @@ function evaluate(mixture: Mixture) {
       }
     }
 
-    const { changes, converged, pool } = equilibrate(quantities, volumeMl);
+    const { changes, converged, pool } = equilibrate(quantities, waterMl, temp);
     if (!converged) {
       notes.add("Competing solids did not converge. Results are approximate.");
     }
@@ -354,8 +458,8 @@ function evaluate(mixture: Mixture) {
         const reason =
           "Initial Q = " +
           formatSig(change.initial) +
-          ", Ksp = " +
-          change.ksp +
+          ", Ksp(T) = " +
+          formatSig(change.ksp) +
           ". " +
           (isForming ? "Solid forms." : "Solid dissolves.") +
           " Final Q ≈ " +
@@ -372,8 +476,8 @@ function evaluate(mixture: Mixture) {
         notes.add(
           "Q = " +
             formatSig(change.initial) +
-            " does not exceed Ksp = " +
-            change.ksp +
+            " does not exceed Ksp(T) = " +
+            formatSig(change.ksp) +
             " for " +
             change.id.replace("_s", "") +
             ".",
@@ -420,6 +524,8 @@ function evaluate(mixture: Mixture) {
               " for " +
               electrons +
               " transferred electrons. Assumes constant potential and no passivation.",
+            Infinity,
+            DISPLACEMENT_HEAT[donor + "/" + acceptor] ?? 0,
           );
         }
       }
@@ -443,13 +549,16 @@ function evaluate(mixture: Mixture) {
 
   const hasUnknown = !!(
     remainingKeys.some((id) => !records.has(id)) ||
-    quantities.MnO4 ||
-    (quantities.Fe3 && quantities.I) ||
-    (quantities.Cu && quantities.I) ||
-    (quantities.Ag && quantities.OH) ||
-    (quantities.H && remainingKeys.some((id) => id.endsWith("_s"))) ||
-    (quantities.OH > 1e-4 * volumeMl && quantities["Zn(OH)₂_s"]) ||
-    (quantities.CO3 && (quantities.Cu || quantities.Fe3))
+    (waterMl > 0 &&
+      (quantities.MnO4 ||
+        (quantities.Fe3 && quantities.I) ||
+        (quantities.Cu && quantities.I) ||
+        (quantities.Ag && quantities.OH) ||
+        (quantities.H &&
+          remainingKeys.some(
+            (id) => id.endsWith("_s") && id !== "Zn_s" && id !== "Fe_s",
+          )) ||
+        (quantities.CO3 && (quantities.Cu || quantities.Fe3))))
   );
 
   if (hasUnknown) {
@@ -458,15 +567,18 @@ function evaluate(mixture: Mixture) {
     );
   }
   if (steps.some((step) => step.kind === "Precipitation") && Math.abs(temp - 25) > 5) {
-    notes.add("Solubility thresholds use 25 °C data.");
+    notes.add("Ksp adjusted via van 't Hoff ΔH°sol estimate from 25 °C.");
+  }
+  if (volumeMl > 0 && waterMl === 0) {
+    notes.add("Non-aqueous organic medium; aqueous acid–base reactions are skipped.");
   }
   if (temp >= G.water.boil) {
-    notes.add("Boiling is outside the solution model.");
+    notes.add("Above normal boiling point; vapour-pressure equilibrium requires pressurised containment.");
   }
 
   const status = steps.length
     ? "reacted"
-    : hasUnknown || (!isSimple && !notes.size)
+    : hasUnknown || (waterMl > 0 && !isSimple && !notes.size)
       ? "unknown"
       : "unchanged";
 

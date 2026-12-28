@@ -1243,6 +1243,51 @@ button.line {
   white-space: nowrap;
   margin: 0;
 }
+.instrument-plot {
+  background: #faf9ff;
+  border: 1px solid #e7e4f8;
+  border-radius: 12px;
+  padding: 10px 8px 6px;
+  margin: 12px 0;
+}
+.instrument-plot svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+.ms-mode {
+  display: inline-flex;
+  gap: 6px;
+  margin: 8px 0 4px;
+}
+.ms-mode button {
+  padding: 6px 12px;
+  font-size: 12px;
+  border-radius: 8px;
+  background: #f2f0fa;
+  color: #464665;
+}
+.ms-mode button.chosen {
+  background: var(--purple);
+  color: white;
+}
+.badge-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0 8px;
+}
+.badge-meta span {
+  font-size: 11px;
+  font-weight: 600;
+  color: #4c359d;
+  background: #f0ecff;
+  border-radius: 999px;
+  padding: 3px 9px;
+}
+.export-row {
+  flex-wrap: wrap;
+}
 @media (max-width: 640px) {
   .instrument-metrics {
     grid-template-columns: 1fr;

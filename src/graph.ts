@@ -74,6 +74,7 @@ export const sub = (text: string) =>
 
 export const colours: Record<string, [string, string]> = {
   Cu: ["Blue", "#009ffc"],
+  "Cu(NH3)4": ["Deep royal blue", "#1d4ed8"],
   Fe3: ["Yellow-orange", "#ffa721"],
   Fe: ["Pale green", "#50bc80"],
   MnO4: ["Purple", "#9521db"],
@@ -108,6 +109,10 @@ Object.assign(species, {
   HAc: "CH₃COOH",
   H2O: "H₂O",
   CO2: "CO₂",
+  H2: "H₂",
+  NH4: "NH₄⁺",
+  "Cu(NH3)4": "[Cu(NH₃)₄]²⁺",
+  "Zn(OH)4": "[Zn(OH)₄]²⁻",
   ...Object.fromEntries(
     Object.entries(indicators).map(([id, formula]) => [id, sub(formula)]),
   ),
@@ -452,6 +457,74 @@ registerEntry(
 );
 linkEntries("CO2", "HCO3", "Forms from", "Can release");
 
+registerEntry("H2", "H₂", "Hydrogen", "Gas", formatThermo(0, 0, 130.7));
+registerEntry(
+  "NH4",
+  "NH₄⁺",
+  "Ammonium ion",
+  "Ion",
+  formatThermo(-132.5, -79.3, 113.4),
+);
+registerEntry(
+  "Cu(NH3)4",
+  "[Cu(NH₃)₄]²⁺",
+  "Tetraamminecopper(II) ion",
+  "Ion",
+  { Phase: "Aqueous", Colour: "Deep royal blue" },
+);
+registerEntry(
+  "Zn(OH)4",
+  "[Zn(OH)₄]²⁻",
+  "Tetrahydroxozincate(II) ion",
+  "Ion",
+  { Phase: "Aqueous", Behaviour: "Amphoteric complex" },
+);
+linkEntries("Cu", "Cu(NH3)4", "Complexes with NH₃ to", "Dissociates to");
+linkEntries("Zn(OH)₂_s", "Zn(OH)4", "Dissolves in excess OH⁻ as", "Precipitates as");
+
+// Approximate standard enthalpies of dissolution ΔH°sol (kJ/mol) for van 't Hoff Ksp(T).
+export const SOLID_DH_SOL: Record<string, number> = {
+  AgCl_s: 65.5,
+  AgBr_s: 84.4,
+  AgI_s: 112.2,
+  "BaSO₄_s": 26.5,
+  "SrSO₄_s": -2.1,
+  "CaSO₄_s": -18.0,
+  "CaCO₃_s": -12.3,
+  "BaCO₃_s": 4.2,
+  "SrCO₃_s": -3.5,
+  "MgCO₃_s": -25.3,
+  "Ag₂CO₃_s": 39.9,
+  "ZnCO₃_s": -16.8,
+  "FeCO₃_s": -24.0,
+  "Cu(OH)₂_s": 54.0,
+  "Fe(OH)₃_s": 105.0,
+  "Fe(OH)₂_s": 25.0,
+  "Zn(OH)₂_s": 29.0,
+  "Mg(OH)₂_s": -3.0,
+  "Ca(OH)₂_s": -16.7,
+};
+
+export type PureLiquidProp = {
+  density: number;
+  bp: number;
+  miscible: boolean;
+  volatile: boolean;
+  logP: number;
+};
+
+export const PURE_LIQUID_PROPS: Record<string, PureLiquidProp> = {
+  "ref:C2H5OH": { density: 0.789, bp: 78.4, miscible: true, volatile: true, logP: -0.31 },
+  "ref:CH3OH": { density: 0.792, bp: 64.7, miscible: true, volatile: true, logP: -0.77 },
+  "ref:C3H6O": { density: 0.784, bp: 56.1, miscible: true, volatile: true, logP: -0.24 },
+  "ref:C6H6": { density: 0.876, bp: 80.1, miscible: false, volatile: true, logP: 2.13 },
+  "ref:C3H8O3": { density: 1.261, bp: 290, miscible: true, volatile: false, logP: -1.76 },
+  "ref:C8H11N": { density: 0.965, bp: 195, miscible: false, volatile: true, logP: 1.41 },
+  "ref:H2O2": { density: 1.11, bp: 108, miscible: true, volatile: false, logP: -1.57 },
+  "element:Br": { density: 3.12, bp: 58.8, miscible: false, volatile: true, logP: 1.03 },
+  "element:Hg": { density: 13.53, bp: 356.7, miscible: false, volatile: false, logP: 0.62 },
+};
+
 const referenceRows = `NH3 Ammonia
 CH4 Methane
 C2H6 Ethane
@@ -712,6 +785,7 @@ const appendedStocks: { row: string[]; labForm?: string }[] = [
         labForm,
       };
     }),
+  { row: ["H₂", "Hydrogen", "Gases", "H2", "#9ec5fe"], labForm: "Gas" },
 ];
 
 for (const { row, labForm } of appendedStocks) {

@@ -19,7 +19,7 @@ import {
 } from "lucide-react";
 import { AlchemistEngine } from "../engine.ts";
 import { records } from "../graph.ts";
-import { fmt, nameOf, type Vessel } from "../chemistry.ts";
+import { fmt, isBiphasic, nameOf, type Vessel } from "../chemistry.ts";
 import type { Lab } from "../data.ts";
 import { Calculation } from "./Explorer.tsx";
 
@@ -35,6 +35,7 @@ export function VesselStats({
   onOpenGraph: (id: string) => void;
 }) {
   const entries = Object.entries(vessel.q);
+  const biphasic = isBiphasic(vessel);
   return (
     <>
       <div className="stats">
@@ -53,6 +54,14 @@ export function VesselStats({
           </strong>
         </div>
       </div>
+      {(vessel.atmosphere !== "air" || biphasic) && (
+        <div className="badge-meta">
+          {vessel.atmosphere !== "air" && (
+            <span>{vessel.atmosphere === "N2" ? "N₂" : "Ar"} atmosphere</span>
+          )}
+          {biphasic && <span>Biphasic aq/org</span>}
+        </div>
+      )}
       <div className="between">
         <b>pH level</b>
         <strong>{phValue?.toFixed(1) ?? "—"}</strong>

@@ -2,6 +2,7 @@ import { aqueous } from "./equilibrium.ts";
 import {
   library,
   nameOf,
+  PURE_LIQUID_PROPS,
   records,
   species,
   ChemGraph as G,
@@ -11,7 +12,57 @@ import {
 import { AlchemistEngine, type Step } from "./engine.ts";
 import { VESSEL_CAPACITIES } from "./equipment.ts";
 
-export { library, nameOf, species, stockForm };
+export { library, nameOf, PURE_LIQUID_PROPS, species, stockForm };
+
+export const ORGANIC_LOGP: Record<string, number> = {
+  "ref:C6H6": 2.13,
+  "ref:C8H11N": 1.41,
+  "ref:C9H8O4": 1.19,
+  "ref:C8H10N4O2": -0.07,
+  "ref:C3H6O": -0.24,
+  "ref:C2H5OH": -0.31,
+  "ref:CH3OH": -0.77,
+  "ref:C3H6O3": -0.72,
+  "ref:C2H2O4": -1.7,
+  "ref:C6H8O7": -1.64,
+  "ref:C3H8O3": -1.76,
+  "ref:CH4N2O": -2.11,
+  "ref:C6H12O6": -3.24,
+  "ref:C12H22O11": -3.7,
+  HAc: -0.17,
+};
+
+export function pureLiquidVolumeMl(
+  quantities: Record<string, number>,
+  filter?: (prop: (typeof PURE_LIQUID_PROPS)[string]) => boolean,
+) {
+  let vol = 0;
+  for (const [id, mmol] of Object.entries(quantities)) {
+    const prop = PURE_LIQUID_PROPS[id];
+    if (!prop || (filter && !filter(prop))) continue;
+    const mass = G.get(id)?.mass ?? 0;
+    if (mass > 0 && prop.density > 0) {
+      vol += (mmol * mass) / (prop.density * 1000);
+    }
+  }
+  return vol;
+}
+
+export function effectiveWaterMl(currentVessel: { ml: number; q: Record<string, number> }) {
+  const water = currentVessel.ml - pureLiquidVolumeMl(currentVessel.q);
+  return water > 1e-9 ? water : 0;
+}
+
+export function immiscibleOrganicMl(currentVessel: { ml: number; q: Record<string, number> }) {
+  return pureLiquidVolumeMl(currentVessel.q, (prop) => !prop.miscible);
+}
+
+export function isBiphasic(currentVessel: { ml: number; q: Record<string, number> }) {
+  return (
+    effectiveWaterMl(currentVessel) > 0.01 &&
+    immiscibleOrganicMl(currentVessel) > 0.01
+  );
+}
 
 export const solid = (reagentIndex: number) =>
   stockForm(reagentIndex) === "Solid";
@@ -46,6 +97,7 @@ export function vessel(type: string, id: number, x: number, z: number) {
     notes: [] as string[],
     status: "empty",
     frozen: false,
+    atmosphere: "air" as "air" | "N2" | "Ar",
     last: "Ready for a reagent",
     gas: 0,
     warning: "",
@@ -100,13 +152,15 @@ export function tint(currentVessel: Vessel) {
             : currentPh > G.windows.MO[1]
               ? "#ffd324"
               : "#ff862a"
-          : quantities.Cu
-            ? shade("Cu")
-            : quantities.Fe3
-              ? shade("Fe3")
-              : quantities.Fe
-                ? shade("Fe")
-                : "#b6def9";
+          : quantities["Cu(NH3)4"]
+            ? shade("Cu(NH3)4")
+            : quantities.Cu
+              ? shade("Cu")
+              : quantities.Fe3
+                ? shade("Fe3")
+                : quantities.Fe
+                  ? shade("Fe")
+                  : "#b6def9";
 }
 
 const SOLID_COLORS: Record<string, string> = {
@@ -153,16 +207,40 @@ export function react(currentVessel: Vessel) {
   Object.assign(currentVessel, AlchemistEngine.evaluate(currentVessel));
 }
 
-export function bath(currentVessel: Vessel, targetTemp: number) {
-  if (!Number.isFinite(targetTemp) || targetTemp < -10 || targetTemp > 95) {
+function freezingPointC(currentVessel: { ml: number; q: Record<string, number> }) {
+  const waterMl = effectiveWaterMl(currentVessel);
+  if (waterMl <= 1e-9) return -Infinity;
+  let dissolvedMmol = 0;
+  for (const [id, mmol] of Object.entries(currentVessel.q)) {
+    if (isSolidPhase(id) || PURE_LIQUID_PROPS[id]) continue;
+    dissolvedMmol += mmol;
+  }
+  const deltaTf = Math.min(20, 1.86 * (dissolvedMmol / waterMl));
+  return -deltaTf;
+}
+
+function isGasSpecies(id: string) {
+  return (
+    id === "CO2" ||
+    id === "H2" ||
+    records.get(id)?.properties["Lab form"] === "Gas"
+  );
+}
+
+export function bath(
+  currentVessel: Vessel,
+  targetTemp: number,
+  pressurized = false,
+) {
+  const maxTemp = pressurized ? 150 : 100;
+  if (!Number.isFinite(targetTemp) || targetTemp < -20 || targetTemp > maxTemp) {
     throw Error("Outside bath range");
   }
-  if (targetTemp <= 0 && Object.keys(currentVessel.q).length) {
-    throw Error("Freezing is supported for pure water only.");
-  }
+  const waterMl = effectiveWaterMl(currentVessel);
+  const fp = freezingPointC(currentVessel);
   const wasFrozen = currentVessel.frozen;
   currentVessel.temp = targetTemp;
-  currentVessel.frozen = targetTemp < G.water.freeze;
+  currentVessel.frozen = waterMl > 0 && targetTemp < fp;
   react(currentVessel);
   if (wasFrozen !== currentVessel.frozen) {
     currentVessel.last = currentVessel.frozen ? "Freezing" : "Melting";
@@ -170,7 +248,9 @@ export function bath(currentVessel: Vessel, targetTemp: number) {
       currentVessel.last +
         "|" +
         (currentVessel.frozen ? "H₂O (l) → H₂O (s)" : "H₂O (s) → H₂O (l)") +
-        "|Pure water at 1 atm. The bath supplies or removes latent heat.",
+        (fp < -0.01
+          ? `|Freezing-point depression lowers Tf to ${fp.toFixed(2)} °C.`
+          : "|Pure water at 1 atm. The bath supplies or removes latent heat."),
     ];
   }
 }
@@ -236,13 +316,21 @@ export function add(
 
   const form = stockForm(reagentIndex);
   const isAmountUnit = usesMmol(reagentIndex);
-  const multiplier = isAmountUnit
+  let multiplier = isAmountUnit
     ? 1
     : form === "Indicator solution"
       ? 0.001
       : form === "Pure liquid"
         ? 1
         : 0.1;
+
+  if (form === "Pure liquid" && units.length === 1) {
+    const prop = PURE_LIQUID_PROPS[units[0]];
+    const mass = G.get(units[0])?.mass ?? 0;
+    if (prop && mass > 0) {
+      multiplier = (prop.density * 1000) / mass;
+    }
+  }
 
   const incoming: Record<string, number> = {};
   for (const id of units) {
@@ -299,13 +387,64 @@ export function evaporate(target: Vessel, removeMl: number) {
   ) {
     throw Error("Choose a valid volume to evaporate.");
   }
-  const nextMl = target.ml - removeMl;
+
+  const oldMl = target.ml;
+  let remainingToRemove = Math.min(removeMl, oldMl);
+  const removedVolatiles: string[] = [];
+
+  // Volatile pure liquids evaporate before water in ascending boiling-point order.
+  const volatileEntries = Object.keys(target.q)
+    .filter((id) => PURE_LIQUID_PROPS[id]?.volatile)
+    .sort((a, b) => PURE_LIQUID_PROPS[a].bp - PURE_LIQUID_PROPS[b].bp);
+
+  for (const id of volatileEntries) {
+    if (remainingToRemove <= 1e-12) break;
+    const prop = PURE_LIQUID_PROPS[id];
+    const mass = G.get(id)?.mass ?? 0;
+    if (mass <= 0) continue;
+    const currentMmol = target.q[id] || 0;
+    const currentVolMl = (currentMmol * mass) / (prop.density * 1000);
+    if (currentVolMl <= 1e-12) continue;
+    const takeMl = Math.min(currentVolMl, remainingToRemove);
+    const takeMmol = (takeMl * prop.density * 1000) / mass;
+    const leftMmol = currentMmol - takeMmol;
+    if (leftMmol <= 1e-9) {
+      delete target.q[id];
+      removedVolatiles.push(nameOf(id));
+    } else {
+      target.q[id] = leftMmol;
+    }
+    remainingToRemove -= takeMl;
+  }
+
+  const nextMl = oldMl - removeMl;
   target.ml = nextMl < 1e-9 ? 0 : nextMl;
-  if (target.ml > 0) {
+
+  // Strip dissolved gases proportionally (completely when evaporated dry).
+  const gasKeepRatio = target.ml === 0 ? 0 : Math.max(0, target.ml / oldMl);
+  for (const id of Object.keys(target.q)) {
+    if (!isGasSpecies(id)) continue;
+    const left = target.q[id] * gasKeepRatio;
+    if (left <= 1e-9) delete target.q[id];
+    else target.q[id] = left;
+  }
+
+  if (target.ml > 0 && effectiveWaterMl(target) > 0) {
     react(target);
     if (!target.steps.length) {
-      target.last = "Concentrated by evaporation";
+      target.last = removedVolatiles.length
+        ? `Evaporated ${removedVolatiles.join(", ")} & solvent`
+        : "Concentrated by evaporation";
     }
+  } else if (target.ml > 0) {
+    target.events = [];
+    target.steps = [];
+    target.notes = [];
+    target.gas = 0;
+    target.status = "unchanged";
+    target.last = removedVolatiles.length
+      ? `Evaporated ${removedVolatiles.join(", ")}`
+      : "Concentrated by evaporation";
   } else {
     target.events = [];
     target.steps = [];
@@ -320,6 +459,11 @@ export function evaporate(target: Vessel, removeMl: number) {
 
 export function lyophilize(target: Vessel) {
   if (target.ml <= 0) throw Error("No liquid solvent to freeze-dry.");
+  for (const id of Object.keys(target.q)) {
+    if (PURE_LIQUID_PROPS[id]?.volatile || isGasSpecies(id)) {
+      delete target.q[id];
+    }
+  }
   target.ml = 0;
   target.frozen = false;
   target.temp = 22;
@@ -331,4 +475,54 @@ export function lyophilize(target: Vessel) {
   target.last = Object.keys(target.q).length
     ? "Freeze-dried to dry residue"
     : "Empty vessel";
+}
+
+export function extractPhase(
+  source: Vessel,
+  target: Vessel,
+  phase: "aqueous" | "organic",
+) {
+  if (source.frozen) throw Error("Melt the ice before separating phases.");
+  if (source === target) throw Error("Choose a different destination vessel.");
+  if (!isBiphasic(source)) {
+    throw Error("Mixture is not biphasic (requires water and an immiscible solvent).");
+  }
+
+  const waterMl = effectiveWaterMl(source);
+  const orgMl = immiscibleOrganicMl(source);
+  const moveMl = phase === "aqueous" ? waterMl : orgMl;
+  if (moveMl > target.cap - target.ml + 1e-7) {
+    throw Error("Not enough space in " + target.label);
+  }
+
+  const incoming: Record<string, number> = {};
+  for (const [id, mmol] of Object.entries(source.q)) {
+    if (isSolidPhase(id) && !(id in ORGANIC_LOGP)) continue;
+    const prop = PURE_LIQUID_PROPS[id];
+    if (prop) {
+      const goesToOrg = !prop.miscible;
+      if ((phase === "organic") === goesToOrg) incoming[id] = mmol;
+      continue;
+    }
+    const charge = G.get(id)?.charge ?? 0;
+    if (charge !== 0) {
+      if (phase === "aqueous") incoming[id] = mmol;
+      continue;
+    }
+    const logP = ORGANIC_LOGP[id] ?? -2;
+    const kd = 10 ** logP;
+    const fOrg = (kd * orgMl) / (waterMl + kd * orgMl);
+    incoming[id] = mmol * (phase === "organic" ? fOrg : 1 - fOrg);
+  }
+
+  mix(target, moveMl, source.temp, incoming);
+
+  for (const [id, moved] of Object.entries(incoming)) {
+    const left = (source.q[id] || 0) - moved;
+    if (left <= 1e-9) delete source.q[id];
+    else source.q[id] = left;
+  }
+  source.ml = Math.max(0, source.ml - moveMl);
+  react(source);
+  source.last = `Separated ${phase} layer`;
 }

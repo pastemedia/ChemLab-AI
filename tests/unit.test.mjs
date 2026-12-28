@@ -1,10 +1,19 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { pKw, aqueous, redox } from "../src/equilibrium.ts";
+import {
+  aqueous,
+  daviesGamma,
+  kspAtTemp,
+  pKw,
+  redox,
+} from "../src/equilibrium.ts";
 import {
   add,
   bath,
+  effectiveWaterMl,
   evaporate,
+  extractPhase,
+  isBiphasic,
   library,
   lyophilize,
   ph,
@@ -72,6 +81,7 @@ test("precipitation, decanting, acid redissolution", () => {
     b = make();
   dose(a, "CuSO₄");
   dose(a, "NaOH", 20);
+  bath(a, 25);
   assert.ok(a.q["Cu(OH)₂_s"] < 1 && a.q["Cu(OH)₂_s"] > 0.9999);
   assert.ok(
     Math.abs(((a.q.Cu / a.ml) * (a.q.OH / a.ml) ** 2) / 2.2e-20 - 1) < 1e-6,
@@ -148,7 +158,7 @@ test("reagent pair coverage and charge conservation", () => {
       let sum = 0;
       for (let [k, n] of Object.entries(v.q)) {
         assert.ok(n > 0);
-        sum += n * (charge[k] || 0);
+        sum += n * (ChemGraph.get(k)?.charge ?? charge[k] ?? 0);
       }
       assert.ok(Math.abs(sum) < 1e-8, [i, j, sum].join(","));
     }
@@ -589,8 +599,9 @@ test("evaporation concentrates solution and precipitates CaSO4 above Ksp", () =>
   // At 99 mL: [Ca]=[SO4]=3.03 mM => Qsp = 9.2e-6 < 2.4e-5 (no precipitate)
   evaporate(sample, 1);
   assert.equal(sample.q["CaSO₄_s"], undefined);
-  // Evaporate down to 20 mL: [Ca]=[SO4]=15 mM => Qsp = 2.25e-4 > Ksp (precipitates ~0.202 mmol)
+  // Evaporate down to 20 mL at 25 °C: [Ca]=[SO4]=15 mM => Qsp = 2.25e-4 > Ksp (precipitates ~0.202 mmol)
   evaporate(sample, 79);
+  bath(sample, 25);
   assert.equal(sample.ml, 20);
   assert.ok(sample.q["CaSO₄_s"] > 0.2, `Expected CaSO4 precipitate, got ${sample.q["CaSO₄_s"]}`);
   assert.ok(Math.abs(sample.q.Ca + sample.q["CaSO₄_s"] - 0.3) < 1e-8);
@@ -660,3 +671,194 @@ test("filtration transfers dissolved ions while retaining precipitates and solid
   assert.ok(Math.abs(filtrate.q.Na - 4) < 1e-9);
   assert.ok(Math.abs(filtrate.q.SO4 - 2) < 1e-9);
 });
+
+test("ph-conductivity avoids H+/OH- double-counting and reports Davies activity pH", () => {
+  const a = make();
+  dose(a, "HCl", 50); // 0.10 M HCl
+  bath(a, 25);
+  const report = analyzeWithInstrument("ph-conductivity", a, [a]);
+  const iRow = report.rows.find((r) => r.name.includes("Ionic strength"));
+  const kRow = report.rows.find((r) => r.name.includes("conductivity"));
+  const eq = aqueous(a);
+  assert.ok(eq);
+  assert.ok(Math.abs(eq.ionicStrength - 0.1) < 1e-6, `I=${eq.ionicStrength}`);
+  assert.ok(eq.activityPh > 1.0 && eq.activityPh < 1.2, `activityPh=${eq.activityPh}`);
+  assert.ok(daviesGamma(1, 0.1) < 0.85 && daviesGamma(2, 0.1) < daviesGamma(1, 0.1));
+  assert.match(iRow.value, /^0\.1 mol\/L$/);
+  // 0.10 * (349.6 + 76.3) = 42.59 mS/cm
+  const kappa = parseFloat(kRow.value);
+  assert.ok(Math.abs(kappa - 42.59) < 0.15, `Unexpected κ=${kappa}`);
+});
+
+test("pure organic solvents use true molar density, exact mass, and non-aqueous pH", () => {
+  const benz = make();
+  const benzIdx = library.findIndex((row) => row[1] === "Benzene");
+  assert.ok(benzIdx >= 0);
+  add(benz, benzIdx, 25);
+  assert.equal(benz.ml, 25);
+  assert.equal(effectiveWaterMl(benz), 0);
+  assert.equal(ph(benz), null);
+  // 25 mL * 0.876 g/mL = 21.90 g
+  const bal = analyzeWithInstrument("balance", benz, [benz]);
+  const mass = parseFloat(bal.metrics[0].value);
+  assert.ok(Math.abs(mass - 21.9) < 0.1, `Unexpected benzene mass ${mass}`);
+
+  const eth = make();
+  const ethIdx = library.findIndex((row) => row[1] === "Ethanol");
+  add(eth, ethIdx, 25);
+  assert.ok(Math.abs(eth.q["ref:C2H5OH"] / 25 - 17.13) < 0.05);
+});
+
+test("evaporate and lyophilize strip volatile organics while conserving non-volatile solutes", () => {
+  const a = make();
+  const ethIdx = library.findIndex((row) => row[1] === "Ethanol");
+  const caffIdx = library.findIndex((row) => row[1] === "Caffeine");
+  dose(a, "H₂O", 25);
+  add(a, ethIdx, 10);
+  add(a, caffIdx, 2);
+  evaporate(a, 10);
+  assert.equal(a.q["ref:C2H5OH"], undefined);
+  assert.equal(a.q["ref:C8H10N4O2"], 2);
+  assert.ok(Math.abs(effectiveWaterMl(a) - 25) < 0.05);
+
+  const b = make();
+  const aceIdx = library.findIndex((row) => row[1] === "Acetone");
+  add(b, aceIdx, 15);
+  add(b, caffIdx, 3);
+  lyophilize(b);
+  assert.equal(b.ml, 0);
+  assert.equal(b.q["ref:C3H6O"], undefined);
+  assert.equal(b.q["ref:C8H10N4O2"], 3);
+});
+
+test("active metals evolve H2 gas in strong acid with exothermic rise", () => {
+  const zn = make();
+  dose(zn, "HCl", 50); // 5 mmol H+
+  dose(zn, "Zn", 2); // 2 mmol Zn (limiting)
+  assert.ok(Math.abs(zn.gas - 2) < 1e-8);
+  assert.ok(Math.abs(zn.q.Zn - 2) < 1e-8);
+  assert.ok(Math.abs(zn.q.H - 1) < 1e-8);
+  assert.ok(zn.temp > 23);
+
+  const fe = make();
+  dose(fe, "HCl", 40);
+  dose(fe, "Fe", 1);
+  assert.ok(Math.abs(fe.gas - 1) < 1e-8);
+  assert.ok(Math.abs(fe.q.Fe - 1) < 1e-8);
+});
+
+test("coordination complexes dissolve Cu(OH)2 in NH3 and Zn(OH)2 in excess OH-", () => {
+  const cu = make();
+  dose(cu, "CuSO₄", 10);
+  dose(cu, "NaOH", 20);
+  assert.ok(cu.q["Cu(OH)₂_s"] > 0.99);
+  dose(cu, "NH₃", 50); // 5 mmol NH3
+  assert.equal(cu.q["Cu(OH)₂_s"], undefined);
+  assert.ok(cu.q["Cu(NH3)4"] > 0.99);
+  assert.notEqual(tint(cu), "#009ffc");
+
+  const zn = make();
+  dose(zn, "ZnSO₄", 10); // 1 mmol Zn2+
+  dose(zn, "NaOH", 20); // 2 mmol OH- -> Zn(OH)2
+  assert.ok(zn.q["Zn(OH)₂_s"] > 0.99);
+  // Push [OH-] well above 0.05 M to form [Zn(OH)4]2-
+  zn.q.Na = (zn.q.Na || 0) + 10;
+  zn.q.OH = (zn.q.OH || 0) + 10;
+  bath(zn, 25);
+  assert.equal(zn.q["Zn(OH)₂_s"], undefined);
+  assert.ok(zn.q["Zn(OH)4"] > 0.99);
+});
+
+test("polyprotic acids, NH4Cl hydrolysis, and freezing-point depression work quantitatively", () => {
+  const h3po4 = make();
+  dose(h3po4, "H₂O", 50);
+  h3po4.q["ref:H3PO4"] = 5; // 5 mmol / 50 mL = 0.10 M H3PO4 -> pH ~1.63
+  const phP = ph(h3po4);
+  assert.ok(phP > 1.5 && phP < 1.85, `Unexpected H3PO4 pH: ${phP}`);
+
+  const nh4cl = make();
+  dose(nh4cl, "H₂O", 100);
+  nh4cl.q.NH4 = 10;
+  nh4cl.q.Cl = 10;
+  bath(nh4cl, 25);
+  assert.ok(Math.abs(ph(nh4cl) - 5.13) < 0.05, `Unexpected NH4Cl pH: ${ph(nh4cl)}`);
+
+  const brine = make();
+  dose(brine, "H₂O", 50);
+  brine.q.Na = 50; // 1.0 M NaCl (total 2 M ions -> ΔTf ≈ 3.72 °C)
+  brine.q.Cl = 50;
+  bath(brine, -2);
+  assert.equal(brine.frozen, false);
+  bath(brine, -5);
+  assert.equal(brine.frozen, true);
+});
+
+test("van 't Hoff Ksp shifts in the thermodynamically correct direction with temperature", () => {
+  assert.ok(kspAtTemp("AgCl_s", 1.8e-10, 80) > kspAtTemp("AgCl_s", 1.8e-10, 25));
+  assert.ok(kspAtTemp("CaSO₄_s", 2.4e-5, 80) < kspAtTemp("CaSO₄_s", 2.4e-5, 25));
+  assert.equal(kspAtTemp("AgCl_s", 1.8e-10, 25), 1.8e-10);
+});
+
+test("biphasic extractPhase partitions aspirin into benzene while keeping NaCl aqueous", () => {
+  const sep = vessel("Separatory funnel", 1, 0, 0);
+  const receiver = vessel("Flask", 2, 2, 0);
+  dose(sep, "H₂O", 25);
+  dose(sep, "NaCl", 10);
+  const benzIdx = library.findIndex((row) => row[1] === "Benzene");
+  const aspIdx = library.findIndex((row) => row[1] === "Aspirin");
+  add(sep, benzIdx, 25);
+  add(sep, aspIdx, 1);
+  assert.equal(isBiphasic(sep), true);
+
+  extractPhase(sep, receiver, "organic");
+  assert.equal(isBiphasic(sep), false);
+  assert.equal(receiver.q.Na, undefined);
+  assert.equal(receiver.q.Cl, undefined);
+  assert.ok(receiver.q["ref:C9H8O4"] > 0.9, `Expected aspirin in organic layer, got ${receiver.q["ref:C9H8O4"]}`);
+  assert.ok(sep.q.Na > 0.99 && sep.q.Cl > 0.99);
+});
+
+test("upgraded instruments emit plots, ESI polarity filtering, M+2 clusters, optical rotation, and full safety checks", () => {
+  const sample = make();
+  dose(sample, "NaCl", 20);
+  dose(sample, "PhPh", 1);
+  dose(sample, "NaOH", 20);
+  const caffIdx = library.findIndex((row) => row[1] === "Caffeine");
+  const glucIdx = library.findIndex((row) => row[1] === "Glucose");
+  add(sample, caffIdx, 2);
+  add(sample, glucIdx, 5);
+
+  const msPos = analyzeWithInstrument("ms", sample, [sample], { msMode: "ESI+" });
+  const msNeg = analyzeWithInstrument("ms", sample, [sample], { msMode: "ESI-" });
+  assert.equal(msPos.plot?.kind, "sticks");
+  assert.equal(msNeg.plot?.kind, "sticks");
+  assert.ok(msPos.rows.some((r) => r.name.includes("Na⁺")));
+  assert.ok(!msPos.rows.some((r) => r.name.includes("Cl⁻")));
+  assert.ok(msNeg.rows.some((r) => r.name.includes("³⁷Cl")), "Expected M+2 ³⁷Cl isotope peak");
+
+  const uv = analyzeWithInstrument("uvvis", sample, [sample]);
+  assert.equal(uv.plot?.kind, "curve");
+  assert.ok(uv.rows.some((r) => r.name.includes("Caffeine")));
+  assert.ok(uv.rows.some((r) => r.value.includes("saturated")));
+
+  const ftir = analyzeWithInstrument("ftir", sample, [sample]);
+  assert.equal(ftir.plot?.kind, "curve");
+  assert.equal(ftir.plot?.reverseX, true);
+
+  const hplc = analyzeWithInstrument("hplc", sample, [sample]);
+  assert.equal(hplc.plot?.kind, "curve");
+
+  const polar = analyzeWithInstrument("melting-polarimeter", sample, [sample]);
+  assert.ok(polar.metrics[1].value.startsWith("+") && polar.metrics[1].value !== "+0.000°");
+
+  // Safety checks on alkali metal, heavy metal, and actinide.
+  const haz = make();
+  haz.q["element:Na"] = 1;
+  haz.q["element:Hg"] = 1;
+  haz.q["element:U"] = 1;
+  const waste = analyzeWithInstrument("waste", haz, [haz]);
+  const emerg = analyzeWithInstrument("emergency", haz, [haz]);
+  assert.match(waste.rows[0].detail, /Radioactive/);
+  assert.match(emerg.metrics[0].value, /Class D/);
+});
+
