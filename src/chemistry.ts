@@ -1,11 +1,24 @@
 import { aqueous } from "./equilibrium.ts";
-import { library, nameOf, species, ChemGraph as G, stockIds } from "./graph.ts";
+import {
+  library,
+  nameOf,
+  records,
+  species,
+  ChemGraph as G,
+  stockForm,
+  stockIds,
+} from "./graph.ts";
 import { AlchemistEngine, type Step } from "./engine.ts";
 
-export { library, nameOf, species };
+export { library, nameOf, species, stockForm };
 
 export const solid = (reagentIndex: number) =>
-  ["Metals", "Solids"].includes(library[reagentIndex][2]);
+  stockForm(reagentIndex) === "Solid";
+
+export const usesMmol = (reagentIndex: number) => {
+  const form = stockForm(reagentIndex);
+  return form === "Solid" || form === "Gas";
+};
 
 export const fmt = (value: number) =>
   value && Math.abs(value) < 0.0001
@@ -108,14 +121,28 @@ const SOLID_COLORS: Record<string, string> = {
   "Fe(OH)₃_s": "#a64a20",
   AgI_s: "#ffdf4e",
   salt_s: "#fffefa",
+  "ref:Fe2O3": "#a64a20",
+  "ref:CuO": "#3c414d",
+  "ref:CuSO4·5H2O": "#229af8",
+  "element:Au": "#d9b44a",
+  "element:S": "#e6d24c",
+  "element:C": "#3b3e47",
 };
+
+function isSolidPhase(id: string) {
+  if (id.endsWith("_s")) return true;
+  if (id.startsWith("ref:") || id.startsWith("element:")) {
+    return records.get(id)?.properties["Lab form"] === "Solid";
+  }
+  return false;
+}
 
 // Choose the dominant solid phase by mmol so trace precipitates do not mask bulk solids.
 export function sediment(currentVessel: Vessel) {
   let dominantSolid = "";
   let maxAmount = 0;
   for (const [id, amount] of Object.entries(currentVessel.q)) {
-    if (id.endsWith("_s") && amount > maxAmount) {
+    if (isSolidPhase(id) && amount > maxAmount) {
       dominantSolid = id;
       maxAmount = amount;
     }
@@ -123,6 +150,7 @@ export function sediment(currentVessel: Vessel) {
   if (!dominantSolid) return "";
   if (SOLID_COLORS[dominantSolid]) return SOLID_COLORS[dominantSolid];
   if (dominantSolid in species) return "#7b8293";
+  if (dominantSolid.startsWith("element:")) return "#7b8293";
   return "#fffefa";
 }
 
@@ -212,18 +240,21 @@ export function add(
   const units = stockUnits[reagentIndex];
   if (!units) throw Error("Unknown reagent");
 
-  const isSolid = solid(reagentIndex);
-  const multiplier = isSolid
+  const form = stockForm(reagentIndex);
+  const isAmountUnit = usesMmol(reagentIndex);
+  const multiplier = isAmountUnit
     ? 1
-    : library[reagentIndex][2] === "Indicators"
+    : form === "Indicator solution"
       ? 0.001
-      : 0.1;
+      : form === "Pure liquid"
+        ? 1
+        : 0.1;
 
   const incoming: Record<string, number> = {};
   for (const id of units) {
     incoming[id] = (incoming[id] || 0) + quantity * multiplier;
   }
-  mix(target, isSolid ? 0 : quantity, 22, incoming);
+  mix(target, isAmountUnit ? 0 : quantity, 22, incoming);
 }
 
 export function transfer(source: Vessel, target: Vessel, volumeMl: number) {

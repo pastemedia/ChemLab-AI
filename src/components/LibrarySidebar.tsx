@@ -28,6 +28,10 @@ const CATEGORIES = [
   "Salts",
   "Metals",
   "Solids",
+  "Oxides",
+  "Organics",
+  "Gases",
+  "Elements",
   "Indicators",
   "Other",
 ];
@@ -47,7 +51,7 @@ const normalizeText = (text: string) => text.normalize("NFKC").toLowerCase();
 const searchableReagents = library.map((entry, index) => ({
   entry,
   index,
-  searchText: normalizeText(entry.slice(0, 2).join(" ")),
+  searchText: normalizeText(entry.slice(0, 3).join(" ")),
 }));
 
 export function Bottle({ color }: { color: string }) {

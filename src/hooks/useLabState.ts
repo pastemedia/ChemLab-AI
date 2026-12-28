@@ -11,8 +11,8 @@ import {
 import {
   library,
   ph,
-  solid,
   tint,
+  usesMmol,
   vessel,
   type Vessel,
 } from "../chemistry.ts";
@@ -246,7 +246,7 @@ export function useLabState({
   function computeDefaultAmount(reagentIndex: number, targetId: number) {
     const target = lab.items.find((item) => item.id === targetId);
     if (!target) return 25;
-    if (solid(reagentIndex) || library[reagentIndex][2] === "Indicators") {
+    if (usesMmol(reagentIndex) || library[reagentIndex][2] === "Indicators") {
       return 1;
     }
     return Math.min(25, target.cap - target.ml);

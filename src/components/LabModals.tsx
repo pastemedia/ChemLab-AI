@@ -8,7 +8,9 @@ import {
   nameOf,
   ph,
   solid,
+  stockForm,
   transfer,
+  usesMmol,
   vessel,
   type Vessel,
 } from "../chemistry.ts";
@@ -126,7 +128,9 @@ export function LabModals({
 
   const selectedReagent = library[reagentIndex];
   const isSolidReagent = solid(reagentIndex);
-  const unit = isSolidReagent ? "mmol" : "mL";
+  const isMmolReagent = usesMmol(reagentIndex);
+  const unit = isMmolReagent ? "mmol" : "mL";
+  const formLabel = stockForm(reagentIndex);
   const hasSolutes = Object.keys(selectedVessel.q).length > 0;
   const parsedAmount = Number(amountText);
 
@@ -135,7 +139,7 @@ export function LabModals({
       ? [hasSolutes ? 10 : -5, 22, 50, 90]
       : modal === "Pour"
         ? [0.05, 1, 10, selectedVessel.ml]
-        : isSolidReagent
+        : isMmolReagent
           ? [1, 2, 5, 10]
           : [1, 10, 25, 50];
 
@@ -165,13 +169,11 @@ export function LabModals({
                   {selectedReagent[0]} · {selectedReagent[1]}
                 </b>
                 <p>
-                  {isSolidReagent
-                    ? "Solid"
-                    : reagentIndex === 5
-                      ? "Pure water"
-                      : selectedReagent[2] === "Indicators"
-                        ? "Indicator solution"
-                        : "0.10 mol/L solution"}
+                  {reagentIndex === 5
+                    ? "Pure water"
+                    : formLabel === "0.10 mol/L aqueous"
+                      ? "0.10 mol/L solution"
+                      : formLabel}
                 </p>
               </div>
             </div>
@@ -293,7 +295,7 @@ export function LabModals({
                   ? 95
                   : modal === "Pour"
                     ? selectedVessel.ml
-                    : isSolidReagent
+                    : isMmolReagent
                       ? 100
                       : selectedVessel.cap - selectedVessel.ml
               }

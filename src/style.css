@@ -453,7 +453,14 @@ output,
 .panel {
   padding: 0 19px 18px;
   flex: 0 1 auto;
-  max-height: 74%;
+  max-height: 78%;
+  scroll-padding-bottom: 18px;
+}
+.panel > h4 {
+  margin: 14px 0 8px;
+}
+.panel > .warn:last-child {
+  margin-bottom: 0;
 }
 .heading {
   height: 57px;
@@ -488,9 +495,9 @@ output,
 .stats {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  margin: 22px 0;
+  margin: 16px 0;
   border-bottom: 1px solid var(--line);
-  padding-bottom: 18px;
+  padding-bottom: 14px;
 }
 .stats div {
   font-size: 12px;
@@ -768,6 +775,8 @@ textarea {
   }
   header button,
   header button.primary {
+    min-width: 40px;
+    min-height: 44px;
     padding: 8px;
   }
   nav button:first-child {
@@ -858,10 +867,14 @@ main {
     gap: 2px;
   }
   header {
-    padding: 0 7px;
+    padding: 0 6px;
   }
   header button,
-  header button.primary {
+  header button.primary,
+  header nav button,
+  header .actions button {
+    min-width: 36px;
+    min-height: 44px;
     padding: 6px;
   }
 }
@@ -1045,9 +1058,6 @@ button.line {
   .brand {
     font-size: 15px;
   }
-  header nav button {
-    padding: 4px;
-  }
 }
 @media (max-width: 340px) {
   .brand {
@@ -1079,7 +1089,8 @@ button.line {
   color: #fff;
   background: var(--purple);
 }
-.structure a {
+.structure a,
+.graph a {
   color: var(--purple);
 }
 @media (max-width: 640px) {

@@ -43,6 +43,8 @@ export function aqueous(mixture: Mixture) {
   const molarity = (id: string) => (quantities[id] || 0) / volumeMl;
   const acetate = molarity("Ac") + molarity("HAc");
   const carbon = molarity("CO3") + molarity("HCO3");
+  const ammonia = molarity("ref:NH3");
+  const ammoniaKb = 1.8e-5;
   const excess =
     molarity("OH") -
     molarity("H") +
@@ -63,7 +65,7 @@ export function aqueous(mixture: Mixture) {
     .filter(([id]) => quantities[id])
     .map(([id, pKa]) => ({ amount: molarity(id), invKa: 10 ** pKa }));
 
-  if (!acetate && !carbon && !hydrolysis.length) {
+  if (!acetate && !carbon && !ammonia && !hydrolysis.length) {
     // Stable quadratic for either sign, including pure water.
     const major =
       (Math.hypot(excess, 2 * Math.sqrt(kw)) + Math.abs(excess)) / 2;
@@ -81,7 +83,8 @@ export function aqueous(mixture: Mixture) {
   const chargeBalance = (hydrogen: number) =>
     hydrogen +
     excess -
-    kw / hydrogen -
+    kw / hydrogen +
+    (ammonia * (ammoniaKb * hydrogen)) / (ammoniaKb * hydrogen + kw) -
     (acetate * ka) / (ka + hydrogen) -
     (carbon * k1 * (hydrogen + 2 * k2)) /
       (hydrogen * hydrogen + k1 * hydrogen + k1 * k2) -

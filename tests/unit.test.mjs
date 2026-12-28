@@ -478,3 +478,75 @@ test("transfers conserve trace solutes and clear empty source warnings", () => {
   assert.deepEqual(a.q, {});
   assert.equal(a.warning, "");
 });
+
+test("every non-ion ChemGraph record and PubChem seed compound is selectable on the bench", () => {
+  for (const entry of records.values()) {
+    if (entry.kind === "Ion") continue;
+    assert.ok(
+      typeof entry.stock === "number" &&
+        entry.stock >= 0 &&
+        entry.stock < library.length,
+      `Missing bench stock for ${entry.id} (${entry.name})`,
+    );
+  }
+  for (const name of [
+    "Caffeine",
+    "Aspirin",
+    "Phenethylamine",
+    "Oxygen",
+    "Benzene",
+    "Ammonia",
+    "Ethanol",
+    "Gold",
+    "Calcium carbonate",
+    "Carbon dioxide",
+  ]) {
+    const entry = ChemGraph.lookup(name);
+    assert.ok(entry && entry.stock !== undefined, `Expected stock for ${name}`);
+  }
+});
+
+test("newly added dataset solids, hydrates, ammonia, organics, gases and elements work on the bench", () => {
+  // CaCO3 (s) + HCl -> CO2 evolution
+  const carbonate = make();
+  dose(carbonate, "CaCO₃ (s)", 1);
+  dose(carbonate, "HCl", 20);
+  assert.equal(carbonate.gas, 1);
+  assert.equal(carbonate.q["CaCO₃_s"], undefined);
+  assert.equal(carbonate.q.Ca, 1);
+
+  // CuSO4·5H2O dissolves in water and precipitates Cu(OH)2 with NaOH
+  const hydrate = make();
+  dose(hydrate, "H₂O", 50);
+  dose(hydrate, "CuSO₄·5H₂O", 2);
+  assert.equal(hydrate.q.Cu, 2);
+  assert.equal(hydrate.q.SO4, 2);
+  dose(hydrate, "NaOH", 40);
+  assert.ok(hydrate.q["Cu(OH)₂_s"] > 1.999);
+
+  // Aqueous NH3 produces weak-base alkaline pH (~11.13 at 0.10 M, 25 °C) and turns PhPh pink
+  const ammonia = make();
+  dose(ammonia, "NH₃", 50);
+  dose(ammonia, "PhPh", 1);
+  bath(ammonia, 25);
+  assert.ok(Math.abs(ph(ammonia) - 11.13) < 0.02, `Unexpected NH3 pH: ${ph(ammonia)}`);
+  assert.equal(tint(ammonia), "#ff339e");
+
+  // Caffeine, Aspirin, Benzene, O2 and Au
+  const misc = make();
+  const caffIdx = library.findIndex((row) => row[1] === "Caffeine");
+  const aspIdx = library.findIndex((row) => row[1] === "Aspirin");
+  const benzIdx = library.findIndex((row) => row[1] === "Benzene");
+  const o2Idx = library.findIndex((row) => row[1] === "Oxygen");
+  const auIdx = library.findIndex((row) => row[1] === "Gold");
+  assert.ok([caffIdx, aspIdx, benzIdx, o2Idx, auIdx].every((i) => i >= 0));
+  add(misc, caffIdx, 1);
+  add(misc, aspIdx, 1);
+  add(misc, benzIdx, 5);
+  add(misc, o2Idx, 2);
+  add(misc, auIdx, 3);
+  assert.equal(misc.ml, 5);
+  assert.equal(sediment(misc), "#d9b44a");
+  assert.equal(ChemGraph.get("ref:C8H10N4O2").formula, "C₈H₁₀N₄O₂");
+  assert.equal(ChemGraph.get("element:Au").formula, "Au");
+});

@@ -63,7 +63,14 @@ export const species: Record<string, string> = {
 };
 
 export const sub = (text: string) =>
-  text.replace(/\d/g, (digit) => "₀₁₂₃₄₅₆₇₈₉"[+digit]);
+  text
+    .split("·")
+    .map((part, index) => {
+      const prefix = index ? part.match(/^\d+/)?.[0] || "" : "";
+      const body = prefix ? part.slice(prefix.length) : part;
+      return prefix + body.replace(/\d/g, (digit) => "₀₁₂₃₄₅₆₇₈₉"[+digit]);
+    })
+    .join("·");
 
 export const colours: Record<string, [string, string]> = {
   Cu: ["Blue", "#009ffc"],
@@ -106,7 +113,9 @@ Object.assign(species, {
   ),
 });
 
-export const nameOf = (id: string) => species[id] || id.replace("_s", " (s)");
+export const nameOf = (id: string) =>
+  species[id] ||
+  (id.endsWith("_s") ? id.replace("_s", " (s)") : records.get(id)?.formula || id);
 
 export const ions: Record<string, string> = {
   H: "Hydrogen",
@@ -330,12 +339,18 @@ for (const solidDef of solids) {
 }
 
 export const stockIds: string[] = [];
-library.forEach(([formula, name, category, parts], index) => {
-  const id =
-    category === "Metals" ||
-    category === "Indicators" ||
-    category === "Solids" ||
-    parts === "HAc"
+
+function registerStock(
+  [formula, name, category, parts]: string[],
+  index: number,
+  labFormOverride?: string,
+) {
+  const id = records.has(parts) && index >= 75
+    ? parts
+    : category === "Metals" ||
+        category === "Indicators" ||
+        category === "Solids" ||
+        parts === "HAc"
       ? parts
       : index === 5
         ? "H2O"
@@ -352,13 +367,16 @@ library.forEach(([formula, name, category, parts], index) => {
     );
   entry.stock = index;
   entry.properties["Lab form"] =
-    index === 5
+    labFormOverride ??
+    (index === 5
       ? "Pure liquid"
       : category === "Indicators"
         ? "Indicator solution"
-        : category === "Solids" || category === "Metals"
+        : category === "Solids" || category === "Metals" || category === "Oxides"
           ? "Solid"
-          : "0.10 mol/L aqueous";
+          : category === "Gases"
+            ? "Gas"
+            : "0.10 mol/L aqueous");
 
   if (windows[parts]) {
     entry.properties["pH transition"] = windows[parts].join(" – ");
@@ -371,21 +389,31 @@ library.forEach(([formula, name, category, parts], index) => {
   }
   const pigment = parts.split(" ").find((speciesId) => colours[speciesId]);
   if (pigment) entry.properties["Solution colour"] = colours[pigment][0];
-  if (category === "Salts" || category === "Bases" || id === "salt_s") {
+  if (
+    index < 75 &&
+    (category === "Salts" || category === "Bases" || id === "salt_s")
+  ) {
     entry.properties.Bonding = "Ionic lattice in solid form";
   }
   if (category === "Acids") {
     entry.properties.Strength =
-      id === "HAc" ? "Weak" : "Strong first dissociation";
+      id === "HAc" || id.startsWith("ref:") ? "Weak" : "Strong first dissociation";
   }
-  if (category === "Bases") entry.properties.Strength = "Strong";
-  if (category === "Salts") {
+  if (category === "Bases") {
+    entry.properties.Strength = id === "ref:NH3" ? "Weak" : "Strong";
+  }
+  if (category === "Salts" && index < 75) {
     entry.properties["Solubility"] = "Soluble at stock concentration";
   }
-  for (const partId of new Set(parts.split(" ").filter(Boolean))) {
-    linkEntries(id, partId, "Dissociates into", "Supplied by");
+  if (!records.has(parts)) {
+    for (const partId of new Set(parts.split(" ").filter(Boolean))) {
+      linkEntries(id, partId, "Dissociates into", "Supplied by");
+    }
   }
-});
+}
+
+// Keep indices 0..74 identical for existing saved labs and tests.
+library.forEach((row, index) => registerStock(row, index));
 
 linkEntries("salt_s", "Na", "Dissolves to", "In crystal");
 linkEntries("salt_s", "Cl", "Dissolves to", "In crystal");
@@ -424,7 +452,7 @@ registerEntry(
 );
 linkEntries("CO2", "HCO3", "Forms from", "Can release");
 
-for (const row of `NH3 Ammonia
+const referenceRows = `NH3 Ammonia
 CH4 Methane
 C2H6 Ethane
 C3H8 Propane
@@ -465,22 +493,81 @@ NaF Sodium fluoride
 CaF2 Calcium fluoride
 Na2SO3 Sodium sulfite
 SO2 Sulfur dioxide
-NO2 Nitrogen dioxide`.split("\n")) {
+NO2 Nitrogen dioxide
+C8H10N4O2 Caffeine
+C9H8O4 Aspirin
+C8H11N Phenethylamine
+O2 Oxygen
+C6H6 Benzene`.split("\n");
+
+const GAS_FORMULAS = new Set([
+  "NH3",
+  "CH4",
+  "C2H6",
+  "C3H8",
+  "C2H4",
+  "C2H2",
+  "CO",
+  "SO2",
+  "NO2",
+  "O2",
+]);
+
+const LIQUID_FORMULAS = new Set([
+  "CH3OH",
+  "C2H5OH",
+  "H2O2",
+  "C3H8O3",
+  "C3H6O",
+  "C8H11N",
+  "C6H6",
+]);
+
+const ORGANIC_FORMULAS = new Set([
+  "CH3OH",
+  "C2H5OH",
+  "C6H12O6",
+  "C12H22O11",
+  "CH4N2O",
+  "C3H8O3",
+  "C3H6O",
+  "C8H10N4O2",
+  "C9H8O4",
+  "C8H11N",
+  "C6H6",
+]);
+
+const SOLID_REF_SALTS = new Set(["Ca3(PO4)2", "CaF2"]);
+
+const LIQUID_ORGANIC_FORMULAS = new Set([
+  "CH3OH",
+  "C2H5OH",
+  "C3H8O3",
+  "C3H6O",
+  "C8H11N",
+  "C6H6",
+]);
+
+const ELEMENT_GROUP_COLORS: Record<string, string> = {
+  "alkali metal": "#ef6579",
+  "alkaline earth metal": "#ff9f43",
+  "transition metal": "#6c8eef",
+  metal: "#7f8fa6",
+  metalloid: "#20bf9f",
+  nonmetal: "#48ccaf",
+  halogen: "#f7b731",
+  "noble gas": "#9b6bff",
+  lanthanoid: "#c471ed",
+  actinoid: "#e86fa4",
+};
+
+const refLibraryMeta: { row: string[]; labForm: string }[] = [];
+
+for (const row of referenceRows) {
   const [rawFormula, ...nameParts] = row.split(" ");
-  const isGas = [
-    "NH3",
-    "CH4",
-    "C2H6",
-    "C3H8",
-    "C2H4",
-    "C2H2",
-    "CO",
-    "SO2",
-    "NO2",
-  ].includes(rawFormula);
-  const isLiquid = ["CH3OH", "C2H5OH", "H2O2", "C3H8O3", "C3H6O"].includes(
-    rawFormula,
-  );
+  const displayName = nameParts.join(" ");
+  const isGas = GAS_FORMULAS.has(rawFormula);
+  const isLiquid = LIQUID_FORMULAS.has(rawFormula);
   const phase =
     rawFormula === "H2CO3"
       ? "Aqueous equilibrium"
@@ -491,6 +578,7 @@ NO2 Nitrogen dioxide`.split("\n")) {
           : isLiquid
             ? "Liquid"
             : "Solid";
+
   const compoundClass = rawFormula.includes("·")
     ? "Hydrated salt"
     : rawFormula === "SiO2"
@@ -503,12 +591,16 @@ NO2 Nitrogen dioxide`.split("\n")) {
             ? "Salt"
             : /^(MgO|CaO|Al2O|Fe2O|CuO|ZnO|Na2O)/.test(rawFormula)
               ? "Metal oxide"
-              : "Molecular";
+              : ORGANIC_FORMULAS.has(rawFormula)
+                ? rawFormula === "C9H8O4"
+                  ? "Organic weak acid"
+                  : "Organic"
+                : "Molecular";
 
   const entry = registerEntry(
     "ref:" + rawFormula,
     sub(rawFormula),
-    nameParts.join(" "),
+    displayName,
     "Reference",
     {
       "Form at 25 °C": phase,
@@ -522,6 +614,124 @@ NO2 Nitrogen dioxide`.split("\n")) {
     linkEntries(entry.id, "stock:CuSO₄", "Related solution", "Hydrate");
   }
   if (rawFormula === "NH3") entry.properties.Kb = "1.8 × 10⁻⁵ at 25 °C";
+
+  let category = "Other";
+  let color = "#6c8eef";
+  let labForm = "0.10 mol/L aqueous";
+
+  if (rawFormula === "NH3") {
+    category = "Bases";
+    color = "#9073f9";
+    labForm = "0.10 mol/L aqueous";
+  } else if (
+    ["H3PO4", "H2CO3", "C6H8O7", "C3H6O3", "C2H2O4"].includes(rawFormula)
+  ) {
+    category = "Acids";
+    color = "#ee6872";
+    labForm = "0.10 mol/L aqueous";
+  } else if (rawFormula.includes("·") || SOLID_REF_SALTS.has(rawFormula) || rawFormula === "SiO2") {
+    category = "Solids";
+    color =
+      rawFormula === "CuSO4·5H2O"
+        ? "#229af8"
+        : rawFormula === "SiO2"
+          ? "#a4b0be"
+          : "#adb6c5";
+    labForm = "Solid";
+  } else if (compoundClass === "Salt") {
+    category = "Salts";
+    color = "#34bcac";
+    labForm = "0.10 mol/L aqueous";
+  } else if (compoundClass === "Metal oxide") {
+    category = "Oxides";
+    color =
+      rawFormula === "Fe2O3"
+        ? "#a64a20"
+        : rawFormula === "CuO"
+          ? "#4b5563"
+          : "#9aa5b4";
+    labForm = "Solid";
+  } else if (ORGANIC_FORMULAS.has(rawFormula)) {
+    category = "Organics";
+    color = LIQUID_ORGANIC_FORMULAS.has(rawFormula) ? "#20bf9f" : "#9c88ff";
+    labForm = LIQUID_ORGANIC_FORMULAS.has(rawFormula) ? "Pure liquid" : "Solid";
+  } else if (isGas) {
+    category = "Gases";
+    color = rawFormula === "O2" ? "#45aaf2" : "#8ba2c7";
+    labForm = "Gas";
+  } else if (rawFormula === "H2O2") {
+    category = "Other";
+    color = "#65c7f7";
+    labForm = "0.10 mol/L aqueous";
+  }
+
+  refLibraryMeta.push({
+    row: [sub(rawFormula), displayName, category, entry.id, color],
+    labForm,
+  });
+}
+
+// Append remaining dataset compounds & elements to the bench library (indices 75+).
+const PRECIPITATE_SWATCHES: Record<string, string> = {
+  "Cu(OH)₂_s": "#39bcef",
+  "Fe(OH)₃_s": "#a64a20",
+  AgI_s: "#ffdf4e",
+};
+
+const appendedStocks: { row: string[]; labForm?: string }[] = [
+  { row: ["Ag", "Silver", "Metals", "Ag_s", "#cfd6e2"], labForm: "Solid" },
+  ...solids.map((solidDef) => ({
+    row: [
+      solidDef.formula + " (s)",
+      solidDef.name,
+      "Solids",
+      solidDef.id,
+      PRECIPITATE_SWATCHES[solidDef.id] || "#adb6c5",
+    ],
+    labForm: "Solid",
+  })),
+  { row: ["CO₂", "Carbon dioxide", "Gases", "CO2", "#8ba2c7"], labForm: "Gas" },
+  ...refLibraryMeta,
+  ...elements
+    .filter((element) => !["Zn", "Fe", "Cu", "Ag"].includes(element.symbol))
+    .map((element) => {
+      const state = String(element.standardState || "").toLowerCase();
+      const labForm =
+        state === "gas" ? "Gas" : state === "liquid" ? "Pure liquid" : "Solid";
+      const color =
+        ELEMENT_GROUP_COLORS[String(element.groupBlock || "").toLowerCase()] ||
+        "#7f8fa6";
+      return {
+        row: [
+          element.symbol,
+          element.name,
+          "Elements",
+          elementKey(element.symbol),
+          color,
+        ],
+        labForm,
+      };
+    }),
+];
+
+for (const { row, labForm } of appendedStocks) {
+  const index = library.length;
+  library.push(row);
+  registerStock(row, index, labForm);
+}
+
+// Mirror metal stock indices onto their corresponding Element records so Periodic Table links offer "Add to lab".
+for (const symbol of Object.keys(potentials)) {
+  const metalEntry = records.get(symbol + "_s");
+  const elementEntry = records.get(elementKey(symbol));
+  if (metalEntry?.stock !== undefined && elementEntry) {
+    elementEntry.stock = metalEntry.stock;
+  }
+}
+
+export function stockForm(reagentIndex: number) {
+  const id = stockIds[reagentIndex];
+  return (id && records.get(id)?.properties["Lab form"]) || "0.10 mol/L aqueous";
 }
 
 for (const entry of records.values()) {

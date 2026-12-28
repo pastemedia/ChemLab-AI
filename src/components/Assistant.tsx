@@ -1,6 +1,6 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Atom, FlaskConical, Send } from "lucide-react";
-import { library, ph, solid, type Vessel } from "../chemistry.ts";
+import { library, ph, usesMmol, type Vessel } from "../chemistry.ts";
 import { classify, explainSample, predict } from "../tutor.ts";
 import {
   analyse,
@@ -10,7 +10,25 @@ import {
 } from "../structures.ts";
 import { Calculation } from "./Explorer.tsx";
 
-type TutorMessage = { question: string; answer: string; source: string };
+type TutorMessage = {
+  id: number;
+  question: string;
+  answer: string;
+  source: string;
+};
+
+type OnDeviceSession = {
+  prompt: (
+    prompt: string,
+    options: { signal: AbortSignal },
+  ) => Promise<string>;
+  destroy: () => void;
+};
+
+type OnDeviceLanguageModel = {
+  availability: () => Promise<string>;
+  create: () => Promise<OnDeviceSession>;
+};
 
 const PRESET_QUESTIONS = [
   "Explain reaction",
@@ -19,6 +37,25 @@ const PRESET_QUESTIONS = [
   "Heat released",
   "Functional groups",
 ];
+
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = window.setTimeout(
+      () => reject(new Error("Timed out")),
+      timeoutMs,
+    );
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
 
 export function Assistant({
   v: currentVessel,
@@ -36,6 +73,16 @@ export function Assistant({
   const [messages, setMessages] = useState<TutorMessage[]>([]);
   const [selectedMolecule, setSelectedMolecule] = useState("Ethanol");
 
+  const nextMessageIdRef = useRef(1);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
   const sample = trialVessel ?? currentVessel;
 
   function clearPrediction() {
@@ -44,99 +91,130 @@ export function Assistant({
     setMessages([]);
   }
 
-  async function askQuestion(question: string) {
-    if (!question.trim() || isBusy) return;
-    setIsBusy(true);
-    setQuestionInput("");
-    const intent = classify(question);
-    let answer = explainSample(sample, intent);
-    let source = "Local tutor · Alchemist Engine";
+  async function enhanceWithOnDeviceAi(
+    messageId: number,
+    intent: string,
+    baseAnswer: string,
+  ) {
+    // Use a local browser language model only if already installed and responsive.
+    // Calculations stay authoritative and the deterministic answer is already shown.
+    const model = (window as unknown as { LanguageModel?: OnDeviceLanguageModel })
+      .LanguageModel;
+    if (!model) return;
 
     try {
-      if (intent === "structure") {
-        const choices = moleculeChoices();
-        const item =
-          choices
-            .sort((first, second) => second.Title.length - first.Title.length)
-            .find((candidate) =>
-              question.toLowerCase().includes(candidate.Title.toLowerCase()),
-            ) ??
-          reference(selectedMolecule) ??
-          choices[0];
+      const availability = await withTimeout(model.availability(), 1500);
+      if (availability !== "available" || !mountedRef.current) return;
 
-        if (!item) {
-          answer =
-            "Selected reference molecule is no longer cached. Choose another molecule from the list.";
-          source = "Local tutor";
-        } else {
-          const data = await analyse(item.SMILES);
-          source = "RDKit · PubChem " + item.CID;
-          answer =
-            item.Title +
-            " · " +
-            data.rings +
-            " rings, " +
-            data.donors +
-            " H-bond donors and " +
-            data.acceptors +
-            " acceptors. Exact mass " +
-            data.exact.toFixed(5) +
-            " Da.";
-          try {
-            const groups = await chemmcp(data.canonical);
-            source += " · ChemMCP";
-            answer +=
-              " " + groups.groups + " Group matches are structural hints.";
-          } catch {
-            answer +=
-              " ChemMCP unavailable. Group matching requires the Python service.";
-          }
+      const session = await withTimeout(model.create(), 3000);
+      try {
+        const summary = await withTimeout(
+          session.prompt(
+            "Provide a single conceptual sentence for a high school student about " +
+              intent +
+              ". Use only the supplied observation. No numbers, procedure, safety advice or further predictions. Observation: " +
+              baseAnswer,
+            { signal: AbortSignal.timeout(7500) },
+          ),
+          8000,
+        );
+        if (summary && summary.length < 450 && mountedRef.current) {
+          setMessages((previous) =>
+            previous.map((message) =>
+              message.id === messageId
+                ? {
+                    ...message,
+                    answer:
+                      message.answer +
+                      "\n\nAI explanation (check against the calculation) · " +
+                      summary,
+                    source: message.source + " · On-device AI",
+                  }
+                : message,
+            ),
+          );
         }
-      } else if (intent !== "unknown") {
-        // Use a local browser language model only if already installed. Calculations stay authoritative.
-        const model = (window as unknown as {
-          LanguageModel?: {
-            availability: () => Promise<string>;
-            create: () => Promise<{
-              prompt: (
-                prompt: string,
-                options: { signal: AbortSignal },
-              ) => Promise<string>;
-              destroy: () => void;
-            }>;
-          };
-        }).LanguageModel;
-        if (model && (await model.availability()) === "available") {
-          const session = await model.create();
-          try {
-            const summary = await session.prompt(
-              "Provide a single conceptual sentence for a high school student about " +
-                intent +
-                ". Use only the supplied observation. No numbers, procedure, safety advice or further predictions. Observation: " +
-                answer,
-              { signal: AbortSignal.timeout(7500) },
-            );
-            if (summary && summary.length < 450) {
-              answer +=
-                "\n\nAI explanation (check against the calculation) · " +
-                summary;
-              source += " · On-device AI";
-            }
-          } finally {
-            session.destroy();
-          }
+      } finally {
+        session.destroy();
+      }
+    } catch {
+      /* On-device AI enhancement is optional; keep the deterministic answer. */
+    }
+  }
+
+  async function askQuestion(question: string) {
+    if (!question.trim() || isBusy) return;
+    setQuestionInput("");
+    const intent = classify(question);
+    const messageId = nextMessageIdRef.current++;
+
+    if (intent !== "structure") {
+      const answer = explainSample(sample, intent);
+      const source = "Local tutor · Alchemist Engine";
+      setMessages((previous) =>
+        [{ id: messageId, question, answer, source }, ...previous].slice(0, 10),
+      );
+      if (intent !== "unknown") {
+        void enhanceWithOnDeviceAi(messageId, intent, answer);
+      }
+      return;
+    }
+
+    setIsBusy(true);
+    let answer = explainSample(sample, intent);
+    let source = "Local tutor · Alchemist Engine";
+    try {
+      const choices = moleculeChoices();
+      const item =
+        choices
+          .sort((first, second) => second.Title.length - first.Title.length)
+          .find((candidate) =>
+            question.toLowerCase().includes(candidate.Title.toLowerCase()),
+          ) ??
+        reference(selectedMolecule) ??
+        choices[0];
+
+      if (!item) {
+        answer =
+          "Selected reference molecule is no longer cached. Choose another molecule from the list.";
+        source = "Local tutor";
+      } else {
+        const data = await analyse(item.SMILES);
+        source = "RDKit · PubChem " + item.CID;
+        answer =
+          item.Title +
+          " · " +
+          data.rings +
+          " rings, " +
+          data.donors +
+          " H-bond donors and " +
+          data.acceptors +
+          " acceptors. Exact mass " +
+          data.exact.toFixed(5) +
+          " Da.";
+        try {
+          const groups = await chemmcp(data.canonical);
+          source += " · ChemMCP";
+          answer +=
+            " " + groups.groups + " Group matches are structural hints.";
+        } catch {
+          answer +=
+            " ChemMCP unavailable. Group matching requires the Python service.";
         }
       }
     } catch {
-      if (intent === "structure") {
-        answer = "Structure analysis unavailable. Open ChemGraph to retry.";
+      answer = "Structure analysis unavailable. Open ChemGraph to retry.";
+    } finally {
+      if (mountedRef.current) {
+        setMessages((previous) =>
+          [{ id: messageId, question, answer, source }, ...previous].slice(
+            0,
+            10,
+          ),
+        );
+        setIsBusy(false);
       }
     }
-
-    setMessages((previous) =>
-      [{ question, answer, source }, ...previous].slice(0, 10),
-    );
-    setIsBusy(false);
   }
 
   return (
@@ -169,7 +247,7 @@ export function Assistant({
             onChange={(event) => {
               const nextIndex = Number(event.target.value);
               setReagentIndex(nextIndex);
-              setAmountText(solid(nextIndex) ? "1" : "25");
+              setAmountText(usesMmol(nextIndex) ? "1" : "25");
               clearPrediction();
             }}
           >
@@ -186,7 +264,7 @@ export function Assistant({
               type="number"
               value={amountText}
               min=".01"
-              max={solid(reagentIndex) ? 100 : currentVessel.cap - currentVessel.ml}
+              max={usesMmol(reagentIndex) ? 100 : currentVessel.cap - currentVessel.ml}
               required
               step="any"
               onChange={(event) => {
@@ -194,7 +272,7 @@ export function Assistant({
                 clearPrediction();
               }}
             />
-            {solid(reagentIndex) ? "mmol" : "mL"}
+            {usesMmol(reagentIndex) ? "mmol" : "mL"}
             <button className="primary" disabled={isBusy}>
               Predict
             </button>
@@ -274,8 +352,8 @@ export function Assistant({
         </form>
         <div aria-live="polite">
           {isBusy && <p>Checking…</p>}
-          {messages.map((message, index) => (
-            <article key={index}>
+          {messages.map((message) => (
+            <article key={message.id}>
               <b>{message.question}</b>
               <p>{message.answer}</p>
               <small>{message.source}</small>

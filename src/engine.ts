@@ -24,7 +24,13 @@ export type Step = {
 
 export type Mixture = { q: Record<string, number>; ml: number; temp: number };
 
-const stockSpecies = library.map(([, , , parts]) => new Set(parts.split(" ")));
+const singleStockSpecies = new Set<string>();
+const multiStockSpecies: Set<string>[] = [];
+for (const [, , , parts] of library) {
+  const list = parts.split(" ").filter(Boolean);
+  if (list.length === 1) singleStockSpecies.add(list[0]);
+  else if (list.length > 1) multiStockSpecies.push(new Set(list));
+}
 const reductionSeries = Object.entries(G.potentials).sort(
   (first, second) => second[1] - first[1],
 );
@@ -251,6 +257,23 @@ function evaluate(mixture: Mixture) {
     );
   }
 
+  if (volumeMl) {
+    for (const [hydrateId, cationId] of [
+      ["ref:CuSO4·5H2O", "Cu"],
+      ["ref:MgSO4·7H2O", "Mg"],
+      ["ref:CaSO4·2H2O", "Ca"],
+    ] as const) {
+      if (quantities[hydrateId]) {
+        applyStep(
+          "Dissolution",
+          [hydrateId],
+          [cationId, "SO4", "H2O"],
+          "Hydrated salt dissolves in water, releasing ions and water of hydration.",
+        );
+      }
+    }
+  }
+
   for (let pass = 0; volumeMl && pass < 8; pass++) {
     const stepsBefore = steps.length;
     applyStep(
@@ -411,9 +434,11 @@ function evaluate(mixture: Mixture) {
   const remainingKeys = Object.keys(quantities);
   const hasHazard =
     remainingKeys.some((id) => HAZARD_SPECIES.has(id)) || gas > 0;
-  const isStock = stockSpecies.some((ions) =>
-    remainingKeys.every((id) => ions.has(id)),
-  );
+  const isStock =
+    (remainingKeys.length === 1 && singleStockSpecies.has(remainingKeys[0])) ||
+    multiStockSpecies.some((ions) =>
+      remainingKeys.every((id) => ions.has(id)),
+    );
   const isSimple = isStock || remainingKeys.every((id) => SIMPLE_SPECIES.has(id));
 
   const hasUnknown = !!(
