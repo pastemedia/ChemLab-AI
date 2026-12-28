@@ -79,6 +79,68 @@ try {
   }
   await searchInput.fill("");
 
+  // 4b. Equipment tab: test 7-category filter, place new 3D vessels, rinse, filter, and open live instruments.
+  await click("Equipment");
+  const catSelect = page.getByLabel("Equipment categories");
+  await catSelect.selectOption("Analytical Instruments");
+  await page.getByRole("button", { name: /UV-Vis Spectrophotometer/i }).waitFor();
+  await catSelect.selectOption("Safety & Storage");
+  await page.getByRole("button", { name: /Hazardous Waste Containers/i }).waitFor();
+  await catSelect.selectOption("Glassware & Apparatus");
+  await page.getByRole("button", { name: /Büchner flask/i }).waitFor();
+  await catSelect.selectOption("All");
+
+  // Place new 3D vessels on the bench and capture screenshot for visual inspection.
+  const equipSearch = page.getByPlaceholder("Search equipment...");
+  for (const vesselName of [
+    "Büchner flask",
+    "Separatory funnel",
+    "Condenser setup",
+    "Schlenk flask",
+    "Chromatography column",
+    "Sample vial",
+  ]) {
+    await equipSearch.fill(vesselName);
+    await page.getByRole("button", { name: new RegExp("^" + vesselName, "i") }).first().click();
+  }
+  await equipSearch.fill("");
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: "equipment-bench.png" });
+
+  // Verify Milli-Q / Wash bottle adds 20 mL (capped at Sample vial capacity) distilled water to the selected empty vessel.
+  const beforeMl = await page.locator(".stats strong").first().innerText();
+  assert.equal(beforeMl, "0 mL");
+  await equipSearch.fill("Wash bottle");
+  await page.locator(".list button").first().click();
+  const afterRinseMl = await page.locator(".stats strong").first().innerText();
+  assert.ok(
+    afterRinseMl === "20 mL" || afterRinseMl === "25 mL",
+    `Expected rinse to fill 20 or 25 mL, got ${afterRinseMl}`,
+  );
+
+  // Verify Filter funnel transfers liquid filtrate from the selected vessel into another vessel.
+  await equipSearch.fill("Filter funnel");
+  await page.getByRole("button", { name: /Filter Funnel/i }).first().click();
+  await page.getByRole("button", { name: /^Filter into / }).click();
+  await page.getByText(/Filtered (20|25) mL/).first().waitFor();
+  await equipSearch.fill("");
+
+  // Verify live InstrumentModal readouts across analytical, synthesis, and safety categories.
+  const instrumentChecks = [
+    { search: "UV-Vis", button: /UV-Vis Spectrophotometer/i, heading: "UV-Vis Spectrophotometer" },
+    { search: "AAS / ICP-MS", button: /AAS \/ ICP-MS/i, heading: "AAS / ICP-MS" },
+    { search: "Rotary Evaporator", button: /Rotary Evaporator \(Rotavap\)/i, heading: "Rotary Evaporator (Rotavap)" },
+    { search: "Hazardous Waste", button: /Hazardous Waste Containers/i, heading: "Hazardous Waste Containers" },
+  ];
+  for (const check of instrumentChecks) {
+    await equipSearch.fill(check.search);
+    await page.getByRole("button", { name: check.button }).first().click();
+    await page.getByRole("heading", { name: check.heading }).waitFor();
+    await page.locator(".instrument-metrics strong").first().waitFor();
+    await click("Close");
+  }
+  await equipSearch.fill("");
+
   // 5. Mobile header touch targets at 390x844 and zero overflow at 360x800.
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForTimeout(300);

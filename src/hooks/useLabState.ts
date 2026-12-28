@@ -17,16 +17,17 @@ import {
   type Vessel,
 } from "../chemistry.ts";
 import { persist, start, type Lab } from "../data.ts";
+import { getVesselSpec } from "../equipment.ts";
 
 type HistoryItem = { state: Lab; replaceNotes: boolean };
 
 function hasSpaceFor(lab: Lab, target: Vessel, x: number, z: number) {
-  const targetRadius = target.cap <= 100 ? 0.48 : 1.09;
+  const targetRadius = getVesselSpec(target.type).footprint;
   return !lab.items.some(
     (other) =>
       target !== other &&
       Math.hypot(other.x - x, other.z - z) <
-        targetRadius + (other.cap <= 100 ? 0.48 : 1.09),
+        targetRadius + getVesselSpec(other.type).footprint,
   );
 }
 

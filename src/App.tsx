@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import type { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { library } from "./chemistry.ts";
+import { add, bath, library } from "./chemistry.ts";
 import { useLabState } from "./hooks/useLabState.ts";
 import { useLatestHandler } from "./hooks/useLatestHandler.ts";
 import { BenchControls } from "./components/BenchControls.tsx";
@@ -16,6 +16,7 @@ const isMobileViewport = () => innerWidth < 970;
 export function App() {
   const [graphNodeId, setGraphNodeId] = useState("stock:CuSO₄");
   const [modal, setModal] = useState("");
+  const [activeInstrumentId, setActiveInstrumentId] = useState("");
   const [reagentIndex, setReagentIndex] = useState(0);
   const [amountText, setAmountText] = useState("25");
   const [destinationId, setDestinationId] = useState(1);
@@ -57,27 +58,104 @@ export function App() {
 
   function handleSelectTool(toolName: string) {
     const { selectedVessel } = labState;
+    if (toolName.startsWith("Instrument:")) {
+      setActiveInstrumentId(toolName.slice("Instrument:".length));
+      setModal("Instrument");
+      return;
+    }
     if (toolName === "Select") {
       labState.showToast("Select a vessel or drag it across the bench.");
       return;
     }
-    if (["Pour", "Stir", "Heat"].includes(toolName) && !selectedVessel.ml) {
-      labState.showToast("Add a liquid first.");
-      return;
-    }
-    if (toolName === "Stir" && selectedVessel.frozen) {
-      labState.showToast("Melt the ice before stirring.");
-      return;
-    }
-    if (toolName === "Stir") {
-      labState.playEffect("Stir");
+    if (toolName === "Grind") {
+      labState.playEffect("Solid", selectedVessel);
       labState.editLab(
         (targetVessel) =>
-          "Stirred " + targetVessel.label + " · solutions mix automatically",
+          "Ground solid sample in mortar & pestle for " + targetVessel.label,
       );
       return;
     }
-    if (toolName === "Pour") {
+    if (toolName === "Rinse") {
+      if (selectedVessel.frozen) {
+        labState.showToast("Melt the ice before adding a reagent.");
+        return;
+      }
+      const volume = Math.min(25, selectedVessel.cap - selectedVessel.ml);
+      if (volume <= 0) {
+        labState.showToast("Not enough space in " + selectedVessel.label);
+        return;
+      }
+      labState.editLab((targetVessel, draftLab) =>
+        labState.recordAfter(
+          targetVessel,
+          draftLab,
+          () => add(targetVessel, 5, volume),
+          "Rinsed " + targetVessel.label + " with " + volume + " mL H₂O",
+          false,
+        ),
+      );
+      return;
+    }
+    if (
+      [
+        "Pour",
+        "Dropper",
+        "Titrate",
+        "Filter",
+        "Stir",
+        "MagneticStir",
+        "Sonicate",
+        "Vortex",
+        "Microwave",
+        "Heat",
+        "HotplateStir",
+        "Mantle",
+        "Furnace",
+        "Bunsen",
+        "IceBath",
+      ].includes(toolName) &&
+      !selectedVessel.ml
+    ) {
+      labState.showToast("Add a liquid first.");
+      return;
+    }
+    if (
+      ["Stir", "MagneticStir", "Sonicate", "Vortex"].includes(toolName) &&
+      selectedVessel.frozen
+    ) {
+      labState.showToast("Melt the ice before stirring.");
+      return;
+    }
+    if (["Stir", "MagneticStir", "Sonicate", "Vortex"].includes(toolName)) {
+      labState.playEffect("Stir", selectedVessel);
+      const label =
+        toolName === "MagneticStir"
+          ? "Magnetically stirred "
+          : toolName === "Sonicate"
+            ? "Sonicated "
+            : toolName === "Vortex"
+              ? "Vortex-mixed "
+              : "Stirred ";
+      labState.editLab(
+        (targetVessel) =>
+          label + targetVessel.label + " · solutions mix automatically",
+      );
+      return;
+    }
+    if (toolName === "Microwave") {
+      labState.editLab((targetVessel) => {
+        bath(targetVessel, 85);
+        labState.playEffect("Heat", targetVessel);
+        return "Microwave heated " + targetVessel.label + " to 85 °C";
+      });
+      return;
+    }
+    if (
+      toolName === "Pour" ||
+      toolName === "Dropper" ||
+      toolName === "Titrate" ||
+      toolName === "Filter"
+    ) {
       const target = labState.lab.items.find(
         (item) => item !== selectedVessel && item.ml < item.cap,
       );
@@ -86,11 +164,39 @@ export function App() {
         return;
       }
       setDestinationId(target.id);
+      const preferred =
+        toolName === "Dropper" ? 0.05 : toolName === "Titrate" ? 1 : 25;
       setAmountText(
-        String(Math.min(25, selectedVessel.ml, target.cap - target.ml)),
+        String(Math.min(preferred, selectedVessel.ml, target.cap - target.ml)),
       );
+      setModal(toolName === "Filter" ? "Filter" : "Pour");
+      return;
     }
-    if (toolName === "Heat") setAmountText("60");
+    if (toolName === "Heat" || toolName === "HotplateStir") {
+      setAmountText("60");
+      setModal("Heat");
+      return;
+    }
+    if (toolName === "Mantle") {
+      setAmountText("80");
+      setModal("Heat");
+      return;
+    }
+    if (toolName === "Bunsen") {
+      setAmountText("90");
+      setModal("Heat");
+      return;
+    }
+    if (toolName === "Furnace") {
+      setAmountText("95");
+      setModal("Heat");
+      return;
+    }
+    if (toolName === "IceBath") {
+      setAmountText(Object.keys(selectedVessel.q).length ? "2" : "-5");
+      setModal("Heat");
+      return;
+    }
     setModal(toolName);
   }
 
@@ -221,6 +327,7 @@ export function App() {
       </main>
       <LabModals
         modal={modal}
+        activeInstrumentId={activeInstrumentId}
         lab={labState.lab}
         selectedId={labState.selectedId}
         selectedVessel={labState.selectedVessel}
@@ -235,6 +342,7 @@ export function App() {
         onSetLab={labState.setLab}
         onCommit={labState.commit}
         onEditLab={labState.editLab}
+        onAddEquipment={labState.addEquipment}
         onRestoreLab={labState.restoreLab}
         onSelectVessel={labState.selectVessel}
         onSetSelectedId={labState.setSelectedId}

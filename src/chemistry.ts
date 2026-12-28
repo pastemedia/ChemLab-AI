@@ -9,6 +9,7 @@ import {
   stockIds,
 } from "./graph.ts";
 import { AlchemistEngine, type Step } from "./engine.ts";
+import { VESSEL_CAPACITIES } from "./equipment.ts";
 
 export { library, nameOf, species, stockForm };
 
@@ -24,13 +25,6 @@ export const fmt = (value: number) =>
   value && Math.abs(value) < 0.0001
     ? Number(value.toPrecision(3))
     : Number(value.toFixed(4));
-
-const VESSEL_CAPACITIES: Record<string, number> = {
-  Beaker: 250,
-  Flask: 250,
-  "Test tube": 30,
-  Cylinder: 100,
-};
 
 export function vessel(type: string, id: number, x: number, z: number) {
   return {
@@ -129,7 +123,7 @@ const SOLID_COLORS: Record<string, string> = {
   "element:C": "#3b3e47",
 };
 
-function isSolidPhase(id: string) {
+export function isSolidPhase(id: string) {
   if (id.endsWith("_s")) return true;
   if (id.startsWith("ref:") || id.startsWith("element:")) {
     return records.get(id)?.properties["Lab form"] === "Solid";
@@ -271,7 +265,7 @@ export function transfer(source: Vessel, target: Vessel, volumeMl: number) {
   const incoming: Record<string, number> = {};
   const fraction = volumeMl / source.ml;
   for (const id in source.q) {
-    if (!id.endsWith("_s")) incoming[id] = source.q[id] * fraction;
+    if (!isSolidPhase(id)) incoming[id] = source.q[id] * fraction;
   }
 
   mix(target, volumeMl, source.temp, incoming);
@@ -294,4 +288,47 @@ export function transfer(source: Vessel, target: Vessel, volumeMl: number) {
   source.status = "transferred";
   source.last = "Liquid transferred";
   source.gas = 0;
+}
+
+export function evaporate(target: Vessel, removeMl: number) {
+  if (target.frozen) throw Error("Melt the ice before evaporating.");
+  if (
+    !Number.isFinite(removeMl) ||
+    removeMl <= 0 ||
+    removeMl > target.ml + 1e-9
+  ) {
+    throw Error("Choose a valid volume to evaporate.");
+  }
+  const nextMl = target.ml - removeMl;
+  target.ml = nextMl < 1e-9 ? 0 : nextMl;
+  if (target.ml > 0) {
+    react(target);
+    if (!target.steps.length) {
+      target.last = "Concentrated by evaporation";
+    }
+  } else {
+    target.events = [];
+    target.steps = [];
+    target.notes = [];
+    target.gas = 0;
+    target.status = Object.keys(target.q).length ? "dry" : "empty";
+    target.last = Object.keys(target.q).length
+      ? "Evaporated to dry residue"
+      : "Empty vessel";
+  }
+}
+
+export function lyophilize(target: Vessel) {
+  if (target.ml <= 0) throw Error("No liquid solvent to freeze-dry.");
+  target.ml = 0;
+  target.frozen = false;
+  target.temp = 22;
+  target.events = [];
+  target.steps = [];
+  target.notes = [];
+  target.gas = 0;
+  target.status = Object.keys(target.q).length ? "dry" : "empty";
+  target.last = Object.keys(target.q).length
+    ? "Freeze-dried to dry residue"
+    : "Empty vessel";
 }

@@ -5,10 +5,15 @@ import {
   Beaker,
   ChevronDown,
   ChevronRight,
+  Cylinder,
   Droplets,
   FlaskConical,
+  FlaskRound,
+  Funnel,
   History,
+  Milk,
   PanelRightClose,
+  TestTube,
   Thermometer,
   X,
 } from "lucide-react";
@@ -184,7 +189,29 @@ export function InspectorPanel({
           </button>
         </div>
         <label className="vessel">
-          {selectedVessel.type === "Flask" ? <FlaskConical /> : <Beaker />}
+          {selectedVessel.type === "Flask" ||
+          selectedVessel.type === "Volumetric flask" ||
+          selectedVessel.type === "Büchner flask" ? (
+            <FlaskConical />
+          ) : selectedVessel.type === "Round-bottom flask" ||
+            selectedVessel.type === "Florence flask" ||
+            selectedVessel.type === "Schlenk flask" ||
+            selectedVessel.type === "Condenser setup" ? (
+            <FlaskRound />
+          ) : selectedVessel.type === "Separatory funnel" ? (
+            <Funnel />
+          ) : selectedVessel.type === "Test tube" ||
+            selectedVessel.type === "Burette" ||
+            selectedVessel.type === "Sample vial" ||
+            selectedVessel.type === "Chromatography column" ? (
+            <TestTube />
+          ) : selectedVessel.type === "Cylinder" ? (
+            <Cylinder />
+          ) : selectedVessel.type === "Reagent bottle" ? (
+            <Milk />
+          ) : (
+            <Beaker />
+          )}
           {selectedVessel.label}
           <ChevronDown />
           <select

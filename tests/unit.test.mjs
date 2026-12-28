@@ -4,7 +4,9 @@ import { pKw, aqueous, redox } from "../src/equilibrium.ts";
 import {
   add,
   bath,
+  evaporate,
   library,
+  lyophilize,
   ph,
   sediment,
   tint,
@@ -16,6 +18,12 @@ import { ChemGraph, records, stockIds } from "../src/graph.ts";
 import { balance, parseFormula } from "../src/formula.ts";
 import { AlchemistEngine } from "../src/engine.ts";
 import { start, upgrade } from "../src/data.ts";
+import {
+  EQUIPMENT_CATEGORIES,
+  EQUIPMENT_ITEMS,
+  VESSEL_CATALOG,
+} from "../src/equipment.ts";
+import { analyzeWithInstrument } from "../src/instruments.ts";
 import { classify, explainSample, predict } from "../src/tutor.ts";
 import {
   createMemoTool,
@@ -549,4 +557,106 @@ test("newly added dataset solids, hydrates, ammonia, organics, gases and element
   assert.equal(sediment(misc), "#d9b44a");
   assert.equal(ChemGraph.get("ref:C8H10N4O2").formula, "C₈H₁₀N₄O₂");
   assert.equal(ChemGraph.get("element:Au").formula, "Au");
+});
+
+test("all 18 equipment vessel types and 7 categories are complete", () => {
+  assert.equal(VESSEL_CATALOG.length, 18);
+  for (const [index, spec] of VESSEL_CATALOG.entries()) {
+    const created = vessel(spec.type, index, 0, 0);
+    assert.equal(created.type, spec.type);
+    assert.equal(created.cap, spec.cap);
+    assert.ok(spec.footprint > 0);
+    assert.ok(spec.labelOffset > 0);
+  }
+  const nonAllCategories = EQUIPMENT_CATEGORIES.filter((cat) => cat !== "All");
+  assert.equal(nonAllCategories.length, 7);
+  for (const category of nonAllCategories) {
+    const count =
+      EQUIPMENT_ITEMS.filter((item) => item.category === category).length +
+      VESSEL_CATALOG.filter((spec) => spec.categories.includes(category)).length;
+    assert.ok(count > 0, `Category ${category} has no items`);
+  }
+});
+
+test("evaporation concentrates solution and precipitates CaSO4 above Ksp", () => {
+  const sample = make();
+  dose(sample, "H₂O", 100);
+  // CaSO4 Ksp = 2.4e-5 (sqrt ≈ 4.90 mM)
+  sample.q.Ca = 0.3;
+  sample.q.Cl = 0.6;
+  sample.q.Na = 0.6;
+  sample.q.SO4 = 0.3;
+  // At 99 mL: [Ca]=[SO4]=3.03 mM => Qsp = 9.2e-6 < 2.4e-5 (no precipitate)
+  evaporate(sample, 1);
+  assert.equal(sample.q["CaSO₄_s"], undefined);
+  // Evaporate down to 20 mL: [Ca]=[SO4]=15 mM => Qsp = 2.25e-4 > Ksp (precipitates ~0.202 mmol)
+  evaporate(sample, 79);
+  assert.equal(sample.ml, 20);
+  assert.ok(sample.q["CaSO₄_s"] > 0.2, `Expected CaSO4 precipitate, got ${sample.q["CaSO₄_s"]}`);
+  assert.ok(Math.abs(sample.q.Ca + sample.q["CaSO₄_s"] - 0.3) < 1e-8);
+});
+
+test("lyophilization removes all solvent while conserving dissolved solutes", () => {
+  const sample = make();
+  dose(sample, "CuSO₄", 20);
+  const cuBefore = sample.q.Cu;
+  const so4Before = sample.q.SO4;
+  lyophilize(sample);
+  assert.equal(sample.ml, 0);
+  assert.equal(sample.frozen, false);
+  assert.equal(sample.status, "dry");
+  assert.equal(sample.q.Cu, cuBefore);
+  assert.equal(sample.q.SO4, so4Before);
+  assert.throws(() => lyophilize(sample));
+});
+
+test("deterministic instrument reports return live metrics and rows across categories", () => {
+  const sample = vessel("Beaker", 0, 0, 0);
+  dose(sample, "CuSO₄", 20);
+  dose(sample, "NaOH", 40);
+  const ethIdx = library.findIndex((row) => row[1] === "Ethanol");
+  assert.ok(ethIdx >= 0);
+  add(sample, ethIdx, 5);
+  const other = vessel("Flask", 1, 2, 0);
+  dose(other, "HCl", 10);
+
+  for (const id of [
+    "ms",
+    "uvvis",
+    "aas-icpms",
+    "ph-conductivity",
+    "xrd",
+    "ftir",
+    "ppe",
+    "waste",
+  ]) {
+    const report = analyzeWithInstrument(id, sample, [sample, other]);
+    assert.equal(report.id, id);
+    assert.ok(report.title.length > 0, `Missing title for ${id}`);
+    assert.ok(report.metrics.length > 0, `Missing metrics for ${id}`);
+    assert.ok(report.rows.length > 0, `Missing rows for ${id}`);
+  }
+});
+
+test("filtration transfers dissolved ions while retaining precipitates and solid elements", () => {
+  const source = vessel("Flask", 1, 0, 0);
+  const filtrate = vessel("Volumetric flask", 2, 2, 0);
+  dose(source, "CuSO₄", 20);
+  dose(source, "NaOH", 40);
+  const auIndex = library.findIndex((row) => row[1] === "Gold");
+  assert.ok(auIndex >= 0);
+  add(source, auIndex, 2);
+  assert.ok(source.q["Cu(OH)₂_s"] > 1.999);
+  assert.equal(source.q["element:Au"], 2);
+
+  transfer(source, filtrate, source.ml);
+
+  assert.equal(source.ml, 0);
+  assert.equal(filtrate.ml, 60);
+  assert.ok(source.q["Cu(OH)₂_s"] > 1.999);
+  assert.equal(source.q["element:Au"], 2);
+  assert.equal(filtrate.q["Cu(OH)₂_s"], undefined);
+  assert.equal(filtrate.q["element:Au"], undefined);
+  assert.ok(Math.abs(filtrate.q.Na - 4) < 1e-9);
+  assert.ok(Math.abs(filtrate.q.SO4 - 2) < 1e-9);
 });

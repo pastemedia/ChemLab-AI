@@ -16,9 +16,11 @@ import {
 } from "../chemistry.ts";
 import { persist, start, type Lab } from "../data.ts";
 import { stockIds } from "../graph.ts";
+import { EQUIPMENT_ITEMS } from "../equipment.ts";
 import type { Action } from "../effects.ts";
 import { Assistant } from "./Assistant.tsx";
 import { Explorer } from "./Explorer.tsx";
+import { InstrumentModal } from "./InstrumentModal.tsx";
 import {
   LabLog,
   ReactionResults,
@@ -51,10 +53,16 @@ const CHALLENGES = [
   ],
 ] as const;
 
-const WIDE_MODALS = new Set(["Periodic Table", "ChemGraph", "Lab tutor"]);
+const WIDE_MODALS = new Set([
+  "Periodic Table",
+  "ChemGraph",
+  "Lab tutor",
+  "Instrument",
+]);
 
 export function LabModals({
   modal,
+  activeInstrumentId,
   lab,
   selectedId,
   selectedVessel,
@@ -69,6 +77,7 @@ export function LabModals({
   onSetLab,
   onCommit,
   onEditLab,
+  onAddEquipment,
   onRestoreLab,
   onSelectVessel,
   onSetSelectedId,
@@ -83,6 +92,7 @@ export function LabModals({
   onRecordAfter,
 }: {
   modal: string;
+  activeInstrumentId: string;
   lab: Lab;
   selectedId: number;
   selectedVessel: Vessel;
@@ -100,6 +110,7 @@ export function LabModals({
     updater: (targetVessel: Vessel, draftLab: Lab) => string,
     targetId?: number,
   ) => void;
+  onAddEquipment: (type: string) => void;
   onRestoreLab: (lab: Lab) => void;
   onSelectVessel: (id: number) => void;
   onSetSelectedId: (id: number) => void;
@@ -133,6 +144,11 @@ export function LabModals({
   const formLabel = stockForm(reagentIndex);
   const hasSolutes = Object.keys(selectedVessel.q).length > 0;
   const parsedAmount = Number(amountText);
+  const dialogHeading =
+    modal === "Instrument"
+      ? (EQUIPMENT_ITEMS.find((item) => item.id === activeInstrumentId)?.name ??
+        "Instrument")
+      : modal;
 
   const quickPresets =
     modal === "Heat"
@@ -154,11 +170,26 @@ export function LabModals({
     >
       <div className="inside">
         <div className="between">
-          <h2>{modal}</h2>
+          <h2>{dialogHeading}</h2>
           <button aria-label="Close" onClick={onClose}>
             <X />
           </button>
         </div>
+
+        {modal === "Instrument" && (
+          <InstrumentModal
+            key={activeInstrumentId + ":" + selectedVessel.id}
+            instrumentId={activeInstrumentId}
+            lab={lab}
+            selectedVessel={selectedVessel}
+            onEditLab={onEditLab}
+            onAddEquipment={onAddEquipment}
+            onOpenGraph={onOpenGraph}
+            onPlayEffect={onPlayEffect}
+            onStopEffects={onStopEffects}
+            onShowToast={onShowToast}
+          />
+        )}
 
         {modal === "Add chemical" && (
           <>
@@ -215,6 +246,71 @@ export function LabModals({
             </select>
           </>
         )}
+
+        {modal === "Filter" && (() => {
+          const dest = lab.items.find((item) => item.id === destinationId);
+          const filtrateVolume = dest
+            ? Math.min(selectedVessel.ml, dest.cap - dest.ml)
+            : 0;
+          return (
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (!dest || filtrateVolume <= 0) return;
+                onEditLab((targetVessel, draftLab) => {
+                  const destination = draftLab.items.find(
+                    (item) => item.id === destinationId,
+                  )!;
+                  const transferVolume = Math.min(
+                    targetVessel.ml,
+                    destination.cap - destination.ml,
+                  );
+                  const entryText = onRecordAfter(
+                    destination,
+                    draftLab,
+                    () => transfer(targetVessel, destination, transferVolume),
+                    "Filtered " +
+                      fmt(transferVolume) +
+                      " mL from " +
+                      targetVessel.label +
+                      " into " +
+                      destination.label +
+                      " (solids retained)",
+                    false,
+                  );
+                  onSetSelectedId(destination.id);
+                  return entryText;
+                });
+              }}
+            >
+              <p>
+                Pass {selectedVessel.label} through filter paper to collect{" "}
+                <strong>{fmt(filtrateVolume)} mL</strong> of liquid filtrate.
+                Precipitates and insoluble solids stay behind in{" "}
+                {selectedVessel.label}.
+              </p>
+              <select
+                aria-label="Filtrate destination"
+                value={destinationId}
+                onChange={(event) =>
+                  onSetDestinationId(Number(event.target.value))
+                }
+              >
+                {lab.items
+                  .filter((item) => item !== selectedVessel)
+                  .map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.label} · {fmt(item.cap - item.ml)} mL free
+                    </option>
+                  ))}
+              </select>
+              <button className="primary" disabled={filtrateVolume <= 0}>
+                Filter into {dest?.label}
+                <ArrowRight />
+              </button>
+            </form>
+          );
+        })()}
 
         {modal === "Heat" && (
           <p>
