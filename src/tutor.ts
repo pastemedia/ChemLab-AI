@@ -43,196 +43,235 @@ const examples = {
     "hydrogen bonds rings",
   ],
 };
+
 type Intent = keyof typeof examples;
-const tokens = (x: string) =>
+
+const STOP_WORDS = new Set([
+  "is",
+  "the",
+  "a",
+  "it",
+  "did",
+  "why",
+  "what",
+  "this",
+  "how",
+  "formed",
+  "change",
+  "which",
+  "in",
+  "my",
+  "of",
+  "when",
+  "does",
+  "are",
+  "do",
+  "with",
+  "to",
+]);
+
+const tokenize = (text: string) =>
   new Set(
-    x
+    text
       .toLowerCase()
       .match(/[a-z]+/g)
-      ?.filter(
-        (w) =>
-          ![
-            "is",
-            "the",
-            "a",
-            "it",
-            "did",
-            "why",
-            "what",
-            "this",
-            "how",
-            "formed",
-            "change",
-            "which",
-            "in",
-            "my",
-            "of",
-            "when",
-            "does",
-            "are",
-            "do",
-            "with",
-            "to",
-          ].includes(w),
-      ) || [],
+      ?.filter((word) => !STOP_WORDS.has(word)) || [],
   );
-const training = (Object.keys(examples) as Intent[]).flatMap((label) =>
-  examples[label].map((text) => ({ label, words: tokens(text) })),
+
+const trainingDocs = (Object.keys(examples) as Intent[]).flatMap((label) =>
+  examples[label].map((text) => ({ label, words: tokenize(text) })),
 );
-const weights = new Map(
-  [...new Set(training.flatMap((x) => [...x.words]))].map((w) => [
-    w,
+
+const idfWeights = new Map(
+  [...new Set(trainingDocs.flatMap((doc) => [...doc.words]))].map((word) => [
+    word,
     Math.log(
-      1 + training.length / training.filter((x) => x.words.has(w)).length,
+      1 +
+        trainingDocs.length /
+          trainingDocs.filter((doc) => doc.words.has(word)).length,
     ),
   ]),
 );
-export function classify(text: string) {
-  const input = tokens(text);
-  let best = 0,
-    label: Intent | "unknown" = "unknown";
-  for (const doc of training) {
+
+export function classify(question: string) {
+  const inputWords = tokenize(question);
+  let bestScore = 0;
+  let bestLabel: Intent | "unknown" = "unknown";
+
+  for (const doc of trainingDocs) {
     let score = 0;
-    for (const w of doc.words) if (input.has(w)) score += weights.get(w)! ** 2;
+    for (const word of doc.words) {
+      if (inputWords.has(word)) score += idfWeights.get(word)! ** 2;
+    }
     score /= Math.sqrt(doc.words.size || 1);
-    if (score > best) {
-      best = score;
-      label = doc.label;
+    if (score > bestScore) {
+      bestScore = score;
+      bestLabel = doc.label;
     }
   }
-  return label;
+  return bestLabel;
 }
-const fmt = (n: number) => Number(n.toPrecision(4));
-export function predict(v: Vessel, index: number, quantity: number) {
-  const trial = structuredClone(v);
-  add(trial, index, quantity);
+
+const formatSig = (value: number) => Number(value.toPrecision(4));
+
+export function predict(
+  currentVessel: Vessel,
+  reagentIndex: number,
+  quantity: number,
+) {
+  const trial = structuredClone(currentVessel);
+  add(trial, reagentIndex, quantity);
   return trial;
 }
-export function explainSample(v: Vessel, intent: Intent | "unknown") {
-  const eq = aqueous(v),
-    steps = v.steps || [];
-  const fallback = v.events.length
-    ? v.events.map((e) => e.split("|").slice(1).join(". ")).join(" ")
-    : v.last;
+
+export function explainSample(
+  sample: Vessel,
+  intent: Intent | "unknown",
+) {
+  const eq = aqueous(sample);
+  const steps = sample.steps || [];
+  const fallback = sample.events.length
+    ? sample.events.map((event) => event.split("|").slice(1).join(". ")).join(" ")
+    : sample.last;
+
   if (intent === "acid") {
-    if (!eq || v.frozen)
+    if (!eq || sample.frozen) {
       return "Select liquid water or a solution to calculate pH.";
-    const p = ph(v)!;
+    }
+    const currentPh = ph(sample)!;
     return (
       "pH " +
-      p.toFixed(2) +
+      currentPh.toFixed(2) +
       " is " +
-      (Math.abs(p - eq.neutral) < 0.01
+      (Math.abs(currentPh - eq.neutral) < 0.01
         ? "neutral"
-        : p < eq.neutral
+        : currentPh < eq.neutral
           ? "acidic"
           : "basic") +
       " at " +
-      v.temp.toFixed(1) +
+      sample.temp.toFixed(1) +
       " °C. Neutral pH here is " +
       eq.neutral.toFixed(2) +
       ". Estimated [H⁺] = " +
-      fmt(eq.hydrogen) +
+      formatSig(eq.hydrogen) +
       " M and [OH⁻] = " +
-      fmt(eq.hydroxide) +
+      formatSig(eq.hydroxide) +
       " M. The solver balances charge, including water and supported weak acids."
     );
   }
+
   if (intent === "energy") {
-    const heat = steps.reduce((a, s) => a + s.heat, 0);
+    const totalHeat = steps.reduce((sum, step) => sum + step.heat, 0);
     return (
       "Temperature " +
-      v.temp.toFixed(2) +
+      sample.temp.toFixed(2) +
       " °C. " +
-      (heat
+      (totalHeat
         ? "Strong acid–base neutralisation released about " +
-          fmt(heat) +
+          formatSig(totalHeat) +
           " J. Using 4.18 J/(g·K) and 1 g/mL gives a rise of " +
-          fmt(heat / (4.18 * v.ml)) +
+          formatSig(totalHeat / (4.18 * sample.ml)) +
           " °C."
         : "No heat estimate for this step. This does not imply zero heat.") +
       " " +
       steps
-        .filter((s) => s.kind === "Displacement")
-        .map((s) => s.reason)
+        .filter((step) => step.kind === "Displacement")
+        .map((step) => step.reason)
         .join(" ")
     );
   }
-  if (intent === "yield")
+
+  if (intent === "yield") {
     return steps.length
       ? steps
           .map(
-            (s) =>
-              s.equation +
+            (step) =>
+              step.equation +
               "\n" +
-              s.outputs
+              step.outputs
                 .map(
-                  (t) =>
-                    nameOf(t.id) +
+                  (term) =>
+                    nameOf(term.id) +
                     " · " +
-                    fmt(t.mmol) +
+                    formatSig(term.mmol) +
                     " mmol, " +
-                    fmt(t.grams) +
+                    formatSig(term.grams) +
                     " g",
                 )
                 .join("\n") +
               "\n" +
-              AlchemistEngine.explain(s),
+              AlchemistEngine.explain(step),
           )
           .join("\n")
       : "No calculated yield for this action. " + fallback;
-  if (intent === "solid")
+  }
+
+  if (intent === "solid") {
     return (
       "Q is the product of dissolved ion concentrations raised to their coefficients. Above Ksp, solid can form. Below Ksp, an existing solid can dissolve. " +
       (steps
-        .filter((s) => ["Dissolution", "Precipitation"].includes(s.kind))
-        .map((s) => s.reason)
+        .filter((step) => ["Dissolution", "Precipitation"].includes(step.kind))
+        .map((step) => step.reason)
         .join(" ") || "No solid change was recorded for this step.")
     );
-  if (intent === "gas")
-    return v.gas
+  }
+
+  if (intent === "gas") {
+    return sample.gas
       ? "The model released " +
-          fmt(v.gas) +
+          formatSig(sample.gas) +
           " mmol of CO₂ from carbonate chemistry. Gas escapes from the open vessel."
       : "The model reports no gas release for this step.";
-  if (intent === "contents")
+  }
+
+  if (intent === "contents") {
     return (
-      v.label +
+      sample.label +
       " · " +
-      fmt(v.ml) +
+      formatSig(sample.ml) +
       " mL. " +
-      Object.entries(v.q)
+      Object.entries(sample.q)
         .map(
-          ([k, n]) =>
-            nameOf(k) +
+          ([id, amount]) =>
+            nameOf(id) +
             " " +
-            fmt(n) +
+            formatSig(amount) +
             " mmol" +
-            (v.ml && !k.endsWith("_s") ? " (" + fmt(n / v.ml) + " M)" : ""),
+            (sample.ml && !id.endsWith("_s")
+              ? " (" + formatSig(amount / sample.ml) + " M)"
+              : ""),
         )
         .join(", ")
     );
-  if (intent === "color")
+  }
+
+  if (intent === "color") {
     return (
-      (v.q.PhPh
+      (sample.q.PhPh
         ? "Phenolphthalein becomes pink above about pH 8.2. "
-        : v.q.BTB
+        : sample.q.BTB
           ? "Bromothymol blue shifts from yellow to blue between pH 6 and 7.6. "
-          : v.q.MO
+          : sample.q.MO
             ? "Methyl orange changes from red to yellow near pH 3.1–4.4. "
             : "") +
-      (v.q.Cu
+      (sample.q.Cu
         ? "Dissolved Cu²⁺ contributes blue. "
-        : v.q.MnO4
+        : sample.q.MnO4
           ? "Permanganate contributes purple. "
           : "") +
       "Solution colour is schematic. Concentration, indicators and the presence of solids affect the display."
     );
-  if (intent === "reaction")
+  }
+
+  if (intent === "reaction") {
     return steps.length
       ? steps
-          .map((s) => s.equation + "\n" + AlchemistEngine.explain(s))
+          .map(
+            (step) => step.equation + "\n" + AlchemistEngine.explain(step),
+          )
           .join("\n")
       : fallback + " Try asking about pH or contents.";
+  }
+
   return "I can explain the current reaction, pH, precipitates, mass, heat, gas and colour. Use Predict to test a mixture, or ask about functional groups.";
 }

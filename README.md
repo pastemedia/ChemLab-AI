@@ -1,6 +1,6 @@
 # ChemLab
 
-A browser-based high school chemistry sandbox. Requires WebGL 2 and a modern browser. Built and tested with Node 24.
+A browser-based high school chemistry sandbox. Requires WebGL 2 and a modern browser. Built and tested with Node 22.18+ / Node 24.
 
 ## Run
 
@@ -16,11 +16,11 @@ Amounts are in mmol and mL. Aqueous reagents use 0.10 mol/L stocks unless marked
 
 ## Verification
 
-Run `npm test` for chemistry tests. With the dev server running, use `node check.mjs` for the browser smoke test on a Linux machine with Chromium at /usr/bin/chromium. This creates desktop, reaction and phone screenshots.
+Run `npm test` for chemistry and utility tests (`tests/unit.test.mjs`), `npm run typecheck` for TypeScript checks, and `npm run test:py` (`pytest server/test_analyze.py`) for Python service tests. With the dev or preview server running, use `node tests/e2e/check.mjs` for the browser smoke test (auto-detects Chromium/Chrome, or set `CHROMIUM_PATH` and `LAB_URL`). This creates desktop, reaction and phone screenshots.
 
 ## Sound and motion
 
-The speaker button toggles locally synthesized sound effects. Sound starts with a lab action and the browser remembers mute separately from the lab snapshot. The operating system's reduced-motion preference disables transient 3D effects independently of sound. Heating and cooling use orange and blue rings. Fizzing is reserved for simulated gas production. Run `node check-effects.mjs` with the same browser setup as the smoke test to check audio cues, persistence and mobile layout.
+The speaker button toggles locally synthesized sound effects. Sound starts with a lab action and the browser remembers mute separately from the lab snapshot. The operating system's reduced-motion preference disables transient 3D effects independently of sound. Heating and cooling use orange and blue rings. Fizzing is reserved for simulated gas production. Run `node tests/e2e/check-effects.mjs` with the same browser setup as the smoke test to check audio cues, persistence and mobile layout.
 
 ## ChemGraph and Alchemist Engine
 
@@ -34,11 +34,11 @@ Precipitation and redissolution use the ion product and tabulated Ksp. A scalar 
 
 The bundled periodic-table dataset supplies atomic data. For comparison of rounded constants see OpenStax Chemistry 2e appendices G (thermodynamic data), H (acid constants), J (solubility products), and L (standard potentials), at https://openstax.org/books/chemistry-2e/pages/1-introduction . Numeric reference fields are partial. Solid form, ionic strength, and temperature can change values.
 
-Run `node check-graph.mjs` with the live dev server for navigation, calculator, comparison, reaction, persistence and narrow-screen checks.
+Run `node tests/e2e/check-graph.mjs` with the live server for navigation, calculator, comparison, reaction, persistence and narrow-screen checks, and `node tests/e2e/check-audit.mjs` for 3D drag and notebook undo/redo checks.
 
 ## Structure analysis and PubChem
 
-Choose **ChemGraph → Structure** on a record, or search in ChemGraph and choose the PubChem result. Twenty records from [PubChem PUG REST](https://pubchem.ncbi.nlm.nih.gov/docs/pug-rest) ship in pubchem.json. Queries for other names and CIDs and explicit refreshes send only the lookup term to PubChem. The last 50 successful online records are cached locally. Check the CID, formula and charge before interpreting a result. PubChem records are references and cannot introduce unverified reagents.
+Choose **ChemGraph → Structure** on a record, or search in ChemGraph and choose the PubChem result. Twenty records from [PubChem PUG REST](https://pubchem.ncbi.nlm.nih.gov/docs/pug-rest) ship in `src/pubchem.json`. Queries for other names and CIDs and explicit refreshes send only the lookup term to PubChem. The last 50 successful online records are cached locally. Check the CID, formula and charge before interpreting a result. PubChem records are references and cannot introduce unverified reagents.
 
 Local SMILES runs RDKit MinimalLib in the browser. The structure viewer loads its WebAssembly file on first use. To work disconnected, keep the app running and open Structure once before disconnecting, or serve the built files locally. The RDKit license is bundled with the website. RDKit structural descriptors refer to the returned representation, which may differ from the species in solution.
 
@@ -46,11 +46,11 @@ Local SMILES runs RDKit MinimalLib in the browser. The structure viewer loads it
 
 **Lab tutor → Predict** evaluates a fresh copy of the selected vessel. It leaves the current experiment, history and saved notes intact. Questions about pH, product mass, heat, solubility and other supported topics are routed by a local nearest-example classifier to quantitative explanations. With an installed, available browser LanguageModel the tutor may additionally display a labelled AI explanation. No cloud AI key is required. The default tutor is limited to the supported question families. A prediction is educational and does not imply safety.
 
-Select the molecule separately for structure questions. Functional group checks use two [ChemMCP](https://github.com/OSU-NLP-Group/ChemMCP) tools through the Python interface, with attribution and pinned upstream revision in server/vendor. Only the molecular SMILES is sent to the same-origin Python service when these checks are requested. Functional group patterns can overlap or miss groups. They are not used to decide reaction products.
+Select the molecule separately for structure questions. Functional group checks use two [ChemMCP](https://github.com/OSU-NLP-Group/ChemMCP) tools through the Python interface, with attribution and pinned upstream revision in `server/vendor`. Only the molecular SMILES is sent to the same-origin Python service when these checks are requested. Functional group patterns can overlap or miss groups. They are not used to decide reaction products.
 
 ## Running with the Python integration
 
-Use Node 24 and Python 3.12. From the source directory on Linux or macOS run
+Use Node 22.18+ (or 24) and Python 3.12. From the source directory on Linux or macOS run
 
 ```sh
 npm ci
@@ -59,6 +59,6 @@ python3 -m venv .venv
 npm run dev
 ```
 
-On Windows use `.venv/Scripts/python.exe` for pip. For a local production-build check run `npm run build` followed by `npm run preview` with the dev server stopped. Both commands serve port 3000. The Vite middleware exposes only POST /api/chemmcp with a JSON object containing smiles. Production hosting needs its own protected Python endpoint with the same contract. Static hosting alone supports the lab, browser RDKit, PubChem and local explanations, but omits Python functional group checks.
+On Windows use `.venv/Scripts/python.exe` for pip. For a local production-build check run `npm run build` followed by `npm run preview` with the dev server stopped. Both commands serve port 3000. The Vite middleware exposes only `POST /api/chemmcp` with a JSON object containing `smiles`, proxying to a single persistent `server/service.py` worker so RDKit loads once per session. Set `CHEMMCP_URL` to point at an already-running external instance (`python server/service.py`, which also exposes `GET /health`), or `CHEMLAB_PYTHON` to override the Python executable. Production hosting needs its own protected Python endpoint with the same contract. Static hosting alone supports the lab, browser RDKit, PubChem and local explanations, but omits Python functional group checks.
 
-With the server running, use `node check-upgrade.mjs` for structure, tutor and Python integration checks. The optional `node check-pubchem.mjs` performs an actual glycerol lookup against PubChem from the development build and requires internet access.
+With the server running, use `node tests/e2e/check-upgrade.mjs` for structure, tutor and Python integration checks. The optional `node tests/e2e/check-pubchem.mjs` performs an actual glycerol lookup against PubChem from the development build and requires internet access.

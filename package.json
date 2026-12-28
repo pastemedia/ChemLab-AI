@@ -1,14 +1,19 @@
 {
   "name": "chemlab",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "Browser-based 3D virtual chemistry lab with Alchemist Engine, ChemGraph, RDKit WASM, PubChem, and ChemMCP integration.",
+  "engines": {
+    "node": ">=22.18.0"
+  },
   "scripts": {
-    "test": "node tests.mjs",
+    "test": "node tests/unit.test.mjs",
+    "test:py": "pytest server/test_analyze.py",
+    "typecheck": "tsc --noEmit",
     "dev": "vite --host 0.0.0.0 --port 3000 --strictPort",
     "build": "tsc && vite build",
     "preview": "vite preview --host 0.0.0.0 --port 3000 --strictPort",
-    "benchmark": "node benchmark.mjs"
+    "benchmark": "node benchmark.mjs",
+    "format:check": "prettier --check \"src/**/*.{ts,tsx,css}\" \"tests/**/*.mjs\" vite.config.mjs benchmark.mjs"
   },
   "keywords": [],
   "author": "",
@@ -18,16 +23,18 @@
     "@fontsource-variable/inter": "^5.3.2",
     "@rdkit/rdkit": "^2026.9.3",
     "@react-three/fiber": "^9.8.2",
+    "lucide-react": "^1.94.0",
+    "periodic-table": "^0.0.8",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@types/three": "^0.187.0",
-    "lucide-react": "^1.94.0",
-    "periodic-table": "^0.0.8",
     "playwright-core": "^1.66.0",
     "prettier": "^3.10.3",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "three": "^0.187.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.4"
   }

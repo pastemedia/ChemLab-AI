@@ -10,5 +10,5 @@
     "types": ["vite/client"],
     "allowImportingTsExtensions": true
   },
-  "include": ["*.ts", "*.tsx"]
+  "include": ["src/**/*.ts", "src/**/*.tsx"]
 }

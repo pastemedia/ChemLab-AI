@@ -1,0 +1,260 @@
+import React, { useEffect, useRef, useState } from "react";
+import type { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { library } from "./chemistry.ts";
+import { useLabState } from "./hooks/useLabState.ts";
+import { useLatestHandler } from "./hooks/useLatestHandler.ts";
+import { BenchControls } from "./components/BenchControls.tsx";
+import { Header } from "./components/Header.tsx";
+import { InspectorPanel } from "./components/InspectorPanel.tsx";
+import { LabModals } from "./components/LabModals.tsx";
+import { LibrarySidebar } from "./components/LibrarySidebar.tsx";
+
+const Scene = React.lazy(() => import("./components/Scene.tsx"));
+
+const isMobileViewport = () => innerWidth < 970;
+
+export function App() {
+  const [graphNodeId, setGraphNodeId] = useState("stock:CuSO₄");
+  const [modal, setModal] = useState("");
+  const [reagentIndex, setReagentIndex] = useState(0);
+  const [amountText, setAmountText] = useState("25");
+  const [destinationId, setDestinationId] = useState(1);
+
+  const [isSmallScreen, setIsSmallScreen] = useState(isMobileViewport);
+  const [showLeftPanel, setShowLeftPanel] = useState(!isMobileViewport());
+  const [showRightPanel, setShowRightPanel] = useState(!isMobileViewport());
+
+  const controlsRef = useRef<OrbitControls | null>(null);
+  const labelsRef = useRef<Record<number, HTMLButtonElement | null>>({});
+
+  const labState = useLabState({
+    isSmallScreen,
+    onOpenModal: setModal,
+    onCloseModal: () => setModal(""),
+    onCloseSidebarsOnMobile: () => {
+      setShowLeftPanel(false);
+      setShowRightPanel(false);
+    },
+  });
+
+  useEffect(() => {
+    const handleResize = () => {
+      const small = isMobileViewport();
+      if (small !== isSmallScreen) {
+        setIsSmallScreen(small);
+        setShowLeftPanel(!small);
+        setShowRightPanel(!small);
+      }
+    };
+    window.addEventListener("resize", handleResize);
+    return () => window.removeEventListener("resize", handleResize);
+  }, [isSmallScreen]);
+
+  function openInGraph(id: string) {
+    setGraphNodeId(id);
+    setModal("ChemGraph");
+  }
+
+  function handleSelectTool(toolName: string) {
+    const { selectedVessel } = labState;
+    if (toolName === "Select") {
+      labState.showToast("Select a vessel or drag it across the bench.");
+      return;
+    }
+    if (["Pour", "Stir", "Heat"].includes(toolName) && !selectedVessel.ml) {
+      labState.showToast("Add a liquid first.");
+      return;
+    }
+    if (toolName === "Stir" && selectedVessel.frozen) {
+      labState.showToast("Melt the ice before stirring.");
+      return;
+    }
+    if (toolName === "Stir") {
+      labState.playEffect("Stir");
+      labState.editLab(
+        (targetVessel) =>
+          "Stirred " + targetVessel.label + " · solutions mix automatically",
+      );
+      return;
+    }
+    if (toolName === "Pour") {
+      const target = labState.lab.items.find(
+        (item) => item !== selectedVessel && item.ml < item.cap,
+      );
+      if (!target) {
+        labState.showToast("Add another empty vessel first.");
+        return;
+      }
+      setDestinationId(target.id);
+      setAmountText(
+        String(Math.min(25, selectedVessel.ml, target.cap - target.ml)),
+      );
+    }
+    if (toolName === "Heat") setAmountText("60");
+    setModal(toolName);
+  }
+
+  function handleZoom(factor: number) {
+    const controls = controlsRef.current;
+    if (!controls) return;
+    const camera = controls.object as import("three").OrthographicCamera;
+    camera.zoom = Math.max(0.54, Math.min(2.2, camera.zoom * factor));
+    camera.updateProjectionMatrix();
+    controls.dispatchEvent({ type: "change" });
+  }
+
+  const handleSelectVessel = useLatestHandler(labState.selectVessel);
+  const handleMoveVessel = useLatestHandler(labState.moveVessel);
+
+  return (
+    <>
+      <Header
+        muted={labState.muted}
+        onToggleMute={labState.toggleMute}
+        onResetView={() => controlsRef.current?.reset()}
+        onOpenModal={setModal}
+      />
+      <main>
+        {showLeftPanel && (
+          <LibrarySidebar
+            isSmallScreen={isSmallScreen}
+            onClose={() => setShowLeftPanel(false)}
+            onDispense={(index) =>
+              labState.openDispense(
+                index,
+                labState.selectedVessel.id,
+                setReagentIndex,
+                setAmountText,
+              )
+            }
+            onAddEquipment={labState.addEquipment}
+            onSelectTool={handleSelectTool}
+            onOpenGuide={() => setModal("Lab guide")}
+          />
+        )}
+        <section
+          className="bench"
+          onDragOver={(event) => event.preventDefault()}
+          onDrop={(event) => {
+            const rawIndex = event.dataTransfer.getData("chemical");
+            if (!/^\d+$/.test(rawIndex) || !library[+rawIndex]) return;
+            let closestId = labState.selectedVessel.id;
+            let closestDist = 125;
+            for (const item of labState.lab.items) {
+              const rect = labelsRef.current[item.id]?.getBoundingClientRect();
+              if (!rect) continue;
+              const dist = Math.hypot(
+                event.clientX - rect.x - rect.width / 2,
+                event.clientY - rect.y + 80,
+              );
+              if (dist < closestDist) {
+                closestId = item.id;
+                closestDist = dist;
+              }
+            }
+            labState.openDispense(
+              +rawIndex,
+              closestId,
+              setReagentIndex,
+              setAmountText,
+            );
+          }}
+        >
+          <React.Suspense fallback={<p role="status">Loading the 3D bench…</p>}>
+            <Scene
+              items={labState.lab.items}
+              sel={labState.selectedVessel.id}
+              choose={handleSelectVessel}
+              move={handleMoveVessel}
+              fx={labState.activeCue}
+              controls={controlsRef}
+              labels={labelsRef}
+              mobile={isSmallScreen}
+            />
+          </React.Suspense>
+          <BenchControls
+            lab={labState.lab}
+            selectedVessel={labState.selectedVessel}
+            labelsRef={labelsRef}
+            showLeftButton={!showLeftPanel}
+            showRightButton={!showRightPanel}
+            canUndo={labState.canUndo}
+            canRedo={labState.canRedo}
+            activeCue={labState.activeCue}
+            toast={labState.toast}
+            modalOpen={Boolean(modal)}
+            onSelectVessel={(id) => {
+              labState.selectVessel(id);
+              if (isSmallScreen) setShowRightPanel(true);
+            }}
+            onShowLeft={() => {
+              setShowLeftPanel(true);
+              if (isSmallScreen) setShowRightPanel(false);
+            }}
+            onShowRight={() => {
+              setShowRightPanel(true);
+              if (isSmallScreen) setShowLeftPanel(false);
+            }}
+            onUndo={labState.undo}
+            onRedo={labState.redo}
+            onOpenReset={() => setModal("Reset lab")}
+            onZoom={handleZoom}
+            onResetView={() => controlsRef.current?.reset()}
+            onOpenChallenges={() => setModal("Challenges")}
+            onSelectTool={handleSelectTool}
+          />
+        </section>
+        {showRightPanel && (
+          <InspectorPanel
+            lab={labState.lab}
+            selectedVessel={labState.selectedVessel}
+            phValue={labState.selectedPh}
+            sampleTint={labState.sampleTint}
+            isSmallScreen={isSmallScreen}
+            onClose={() => setShowRightPanel(false)}
+            onSelectVessel={labState.selectVessel}
+            onOpenGraph={openInGraph}
+            onOpenMolecularView={() => setModal("Molecular view")}
+            onOpenNotebook={() => setModal("Notebook")}
+          />
+        )}
+      </main>
+      <LabModals
+        modal={modal}
+        lab={labState.lab}
+        selectedId={labState.selectedId}
+        selectedVessel={labState.selectedVessel}
+        selectedPh={labState.selectedPh}
+        sampleTint={labState.sampleTint}
+        reagentIndex={reagentIndex}
+        amountText={amountText}
+        destinationId={destinationId}
+        graphNodeId={graphNodeId}
+        toast={labState.toast}
+        onClose={() => setModal("")}
+        onSetLab={labState.setLab}
+        onCommit={labState.commit}
+        onEditLab={labState.editLab}
+        onRestoreLab={labState.restoreLab}
+        onSelectVessel={labState.selectVessel}
+        onSetSelectedId={labState.setSelectedId}
+        onSetAmountText={setAmountText}
+        onSetDestinationId={setDestinationId}
+        onOpenGraph={openInGraph}
+        onDispense={(index) =>
+          labState.openDispense(
+            index,
+            labState.selectedVessel.id,
+            setReagentIndex,
+            setAmountText,
+          )
+        }
+        onPlayEffect={labState.playEffect}
+        onStopEffects={labState.stopEffects}
+        onShowToast={labState.showToast}
+        onResetView={() => controlsRef.current?.reset()}
+        onRecordAfter={labState.recordAfter}
+      />
+    </>
+  );
+}

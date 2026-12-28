@@ -1,5 +1,5 @@
 import { performance } from "node:perf_hooks";
-import { add, vessel, ph, library } from "./chemistry.ts";
+import { add, vessel, ph, library } from "./src/chemistry.ts";
 function run() {
   const start = performance.now();
   let n = 0,

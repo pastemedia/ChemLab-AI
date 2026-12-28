@@ -1,13 +1,35 @@
-import { pKw, aqueous, redox, equilibrate } from "./equilibrium.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { add, ph, library, vessel, transfer, tint } from "./chemistry.ts";
+import { pKw, aqueous, redox } from "../src/equilibrium.ts";
+import {
+  add,
+  bath,
+  library,
+  ph,
+  sediment,
+  tint,
+  transfer,
+  vessel,
+} from "../src/chemistry.ts";
+import { cue, synth } from "../src/effects.ts";
+import { ChemGraph, records, stockIds } from "../src/graph.ts";
+import { balance, parseFormula } from "../src/formula.ts";
+import { AlchemistEngine } from "../src/engine.ts";
+import { start, upgrade } from "../src/data.ts";
+import { classify, explainSample, predict } from "../src/tutor.ts";
+import {
+  createMemoTool,
+  isUsableCompound,
+  matchesEntry,
+} from "../src/structure-utils.ts";
+
 const make = () => vessel("Beaker", 1, 0, 0);
 const dose = (a, f, n = 10) => {
   const i = library.findIndex((e) => e[0] === f);
   assert.ok(i >= 0, f);
   add(a, i, n);
 };
+
 test("equivalence, temperature rise and subsequent base excess", () => {
   const a = make();
   dose(a, "HCl");
@@ -18,6 +40,7 @@ test("equivalence, temperature rise and subsequent base excess", () => {
   dose(a, "KOH");
   assert.ok(ph(a) > 12);
 });
+
 test("indicator responds to neutralisation", () => {
   const a = make();
   dose(a, "NaOH");
@@ -26,6 +49,7 @@ test("indicator responds to neutralisation", () => {
   dose(a, "HCl");
   assert.notEqual(tint(a), pink);
 });
+
 test("carbonate releases gas on second equivalent", () => {
   const a = make();
   dose(a, "Na₂CO₃");
@@ -34,6 +58,7 @@ test("carbonate releases gas on second equivalent", () => {
   dose(a, "HCl");
   assert.equal(a.gas, 1);
 });
+
 test("precipitation, decanting, acid redissolution", () => {
   const a = make(),
     b = make();
@@ -50,6 +75,7 @@ test("precipitation, decanting, acid redissolution", () => {
   dose(a, "HCl", 20);
   assert.ok(Math.abs(a.q.Cu + b.q.Cu - 1) < 1e-9);
 });
+
 test("metal displacement conserves metal atoms", () => {
   const a = make();
   dose(a, "AgNO₃");
@@ -58,6 +84,7 @@ test("metal displacement conserves metal atoms", () => {
   assert.equal(a.q.Cu, 0.5);
   assert.equal(a.q.Cu_s, 0.5);
 });
+
 test("invalid transfers leave both vessels unchanged", () => {
   const a = make(),
     b = make();
@@ -67,6 +94,7 @@ test("invalid transfers leave both vessels unchanged", () => {
   for (const n of [NaN, 0, -1, 15, 200]) assert.throws(() => transfer(a, b, n));
   assert.deepEqual([a, b], old);
 });
+
 test("salt saturation and dilution", () => {
   const a = make();
   dose(a, "NaCl (s)", 10);
@@ -75,6 +103,7 @@ test("salt saturation and dilution", () => {
   dose(a, "H₂O");
   assert.equal(a.q.Na, 10);
 });
+
 test("reagent pair coverage and charge conservation", () => {
   const charge = {
     Br: -1,
@@ -119,7 +148,6 @@ test("reagent pair coverage and charge conservation", () => {
   console.log(count, "unique reacting pairs");
 });
 
-import { cue, synth } from "./effects.ts";
 test("animation flags follow the current reaction and not stale history", () => {
   const v = make();
   dose(v, "HCl");
@@ -131,6 +159,7 @@ test("animation flags follow the current reaction and not stale history", () => 
   assert.equal(cue("Pour", v).gas, false);
   assert.ok(cue("Pour", v).settle);
 });
+
 test("all sound cues have an audible signal with headroom", () => {
   for (const action of ["Stir", "Pour", "Heat", "Cool", "Solid"]) {
     const samples = synth(cue(action));
@@ -139,10 +168,6 @@ test("all sound cues have an audible signal with headroom", () => {
   }
 });
 
-import { ChemGraph, records, stockIds } from "./graph.ts";
-import { parseFormula, balance } from "./formula.ts";
-import { AlchemistEngine } from "./engine.ts";
-import { bath } from "./chemistry.ts";
 test("element and compound coverage, graph integrity and stock composition", () => {
   const all = [...records.values()];
   assert.equal(all.filter((e) => e.kind === "Element").length, 118);
@@ -172,6 +197,7 @@ test("element and compound coverage, graph integrity and stock composition", () 
     assert.deepEqual(atoms, e.counts, key);
   }
 });
+
 test("nested groups, hydrates, explicit charges and invalid syntax", () => {
   assert.deepEqual(parseFormula("K4[Fe(CN)6]").counts, {
     K: 4,
@@ -189,6 +215,7 @@ test("nested groups, hydrates, explicit charges and invalid syntax", () => {
     [4, 3, 2],
   );
 });
+
 test("copper hydroxide yield, spectator ions and threshold", () => {
   const a = make();
   dose(a, "CuSO₄", 25);
@@ -206,6 +233,7 @@ test("copper hydroxide yield, spectator ions and threshold", () => {
   assert.match(r.notes.join(""), /does not exceed/);
   assert.notEqual(r.q, sample.q);
 });
+
 test("weak acid titration, unsupported chemistry and freezing", () => {
   const a = make();
   dose(a, "CH₃COOH");
@@ -223,6 +251,7 @@ test("weak acid titration, unsupported chemistry and freezing", () => {
   bath(c, 5);
   assert.ok(Math.abs(ph(c) - pKw(5) / 2) < 1e-7);
 });
+
 test("each reaction conserves atoms and charge across all pairs", () => {
   const total = (terms) => {
     const sums = { charge: 0 };
@@ -243,7 +272,7 @@ test("each reaction conserves atoms and charge across all pairs", () => {
         assert.deepEqual(total(s.inputs), total(s.outputs), s.equation);
     }
 });
-import { start, upgrade } from "./data.ts";
+
 test("legacy lab data retains quantities and text explanations", () => {
   const old = start();
   delete old.selected;
@@ -262,6 +291,107 @@ test("legacy lab data retains quantities and text explanations", () => {
   dose(restored.items[0], "NaOH");
   assert.equal(restored.items[0].steps[0].kind, "Precipitation");
 });
+
+test("upgrade rejects corrupted, empty, or malformed saved labs", () => {
+  const badSaves = [
+    null,
+    undefined,
+    "invalid",
+    {},
+    { items: [] },
+    { items: [{ type: "Beaker", id: 0 }] },
+    {
+      items: [
+        { type: "Beaker", id: 0, x: 0, z: 0, ml: -5, temp: 22, q: {} },
+      ],
+    },
+    {
+      items: [
+        { type: "Beaker", id: 0, x: 0, z: 0, ml: 10, temp: 22, q: { Na: -1 } },
+      ],
+    },
+    {
+      items: [
+        { type: "Beaker", id: 0, x: NaN, z: 0, ml: 10, temp: 22, q: {} },
+      ],
+    },
+    {
+      items: [
+        { type: "Beaker", id: 0, x: 0, z: 0, ml: 10, temp: 22, q: [] },
+      ],
+    },
+  ];
+  for (const bad of badSaves) {
+    assert.throws(() => upgrade(bad), /Corrupted saved lab data/);
+  }
+});
+
+test("sediment reflects the most abundant solid species", () => {
+  const a = make();
+  a.q = { "Cu(OH)₂_s": 0.1, AgI_s: 2.5 };
+  assert.equal(sediment(a), "#ffdf4e");
+
+  const b = make();
+  b.q = { AgI_s: 0.2, "Cu(OH)₂_s": 1.8 };
+  assert.equal(sediment(b), "#39bcef");
+
+  const c = make();
+  c.q = { Cu_s: 1, Ag_s: 0.1 };
+  assert.equal(sediment(c), "#bd643d");
+
+  const d = make();
+  d.q = { Ag_s: 1 };
+  assert.equal(sediment(d), "#7b8293");
+});
+
+test("structure utilities validate compounds, match formulas and memoize with retry", async () => {
+  const valid = {
+    CID: 702,
+    Title: "Ethanol",
+    MolecularFormula: "C2H6O",
+    MolecularWeight: "46.07",
+    SMILES: "CCO",
+  };
+  assert.equal(isUsableCompound(valid), true);
+  assert.equal(isUsableCompound({ ...valid, CID: -1 }), false);
+  assert.equal(isUsableCompound({ ...valid, SMILES: "" }), false);
+  assert.equal(isUsableCompound(null), false);
+
+  const ethanolEntry = ChemGraph.lookup("Ethanol");
+  assert.equal(matchesEntry(ethanolEntry, valid), true);
+  assert.equal(
+    matchesEntry(ethanolEntry, { ...valid, MolecularFormula: "CH4O" }),
+    false,
+  );
+
+  let calls = 0;
+  let shouldFail = false;
+  const cached = createMemoTool(async (key) => {
+    calls++;
+    await Promise.resolve();
+    if (shouldFail) throw Error("transient");
+    return key + ":" + calls;
+  }, 2);
+
+  // Deduplicates concurrent calls for the same key.
+  const [r1, r2] = await Promise.all([cached("CCO"), cached("CCO")]);
+  assert.equal(r1, r2);
+  assert.equal(calls, 1);
+
+  // LRU eviction when exceeding limit (2).
+  await cached("O");
+  await cached("CC");
+  await cached("CCO");
+  assert.equal(calls, 4);
+
+  // Failed calls are evicted so subsequent retries execute again.
+  shouldFail = true;
+  await assert.rejects(() => cached("CCC"), /transient/);
+  shouldFail = false;
+  const recovered = await cached("CCC");
+  assert.equal(recovered, "CCC:6");
+});
+
 test("molecular examples require matching spectator ions", () => {
   const v = make();
   dose(v, "CuSO₄", 25);
@@ -274,7 +404,6 @@ test("molecular examples require matching spectator ions", () => {
   );
 });
 
-import { classify, explainSample, predict } from "./tutor.ts";
 test("two precipitates share a finite supply of silver ions", () => {
   const r = AlchemistEngine.evaluate({
     q: { Ag: 1, Cl: 1, Br: 1, Na: 2, NO3: 1 },
@@ -287,6 +416,7 @@ test("two precipitates share a finite supply of silver ions", () => {
   assert.ok(Math.abs((q.Ag * q.Br) / 2500 / 5.4e-13 - 1) < 1e-7);
   assert.ok(Math.abs((q.Ag * q.Cl) / 2500 / 1.8e-10 - 1) < 1e-7);
 });
+
 test("dilution dissolves an existing precipitate, preserving atoms", () => {
   const r = AlchemistEngine.evaluate({
     q: { AgCl_s: 0.001 },
@@ -298,12 +428,14 @@ test("dilution dissolves an existing precipitate, preserving atoms", () => {
   assert.equal(r.q.Ag, 0.001);
   assert.equal(r.q.Cl, 0.001);
 });
+
 test("neutral water varies with temperature and redox energy has the expected sign", () => {
   assert.equal(aqueous({ q: {}, temp: 25, ml: 10 }).ph, 7);
   assert.ok(Math.abs(aqueous({ q: {}, temp: 50, ml: 10 }).ph - 6.63) < 1e-8);
   const { deltaG, logK } = redox(1.103, 2, 25);
   assert.ok(Math.abs(deltaG + 212.84) < 0.1 && Math.abs(logK - 37.29) < 0.05);
 });
+
 test("tutor routes local questions to a separate quantitative prediction", () => {
   const v = make();
   dose(v, "CuSO₄", 25);
@@ -333,6 +465,7 @@ test("limiting acid consumes only its stoichiometric share of a solid carbonate"
     assert.ok(!r.notes.some((t) => t.includes("Iteration limit")));
   }
 });
+
 test("transfers conserve trace solutes and clear empty source warnings", () => {
   const a = make(),
     b = make();

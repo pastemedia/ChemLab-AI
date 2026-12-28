@@ -1,0 +1,150 @@
+import { add, vessel } from "./chemistry.ts";
+
+export function start(blank = false) {
+  const beaker = vessel("Beaker", 0, -1.58, 1);
+  const flask = vessel("Flask", 1, 1.49, 0.68);
+  if (!blank) {
+    add(beaker, 2, 150);
+    add(flask, 1, 99);
+    add(flask, 29, 1);
+    beaker.status = flask.status = "sample";
+  }
+  return {
+    items: [beaker, flask],
+    next: 2,
+    selected: 0,
+    log: blank
+      ? ["Clean workbench"]
+      : [
+          "Added 150 mL CuSO₄ to Beaker A",
+          "Added NaOH and indicator to Flask B",
+        ],
+    notes: "",
+    challenge: "",
+  };
+}
+
+export type Lab = ReturnType<typeof start>;
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isValidQuantities(value: unknown): value is Record<string, number> {
+  if (!isPlainRecord(value)) return false;
+  return Object.values(value).every(
+    (amount) =>
+      typeof amount === "number" && Number.isFinite(amount) && amount >= 0,
+  );
+}
+
+function isValidVessel(value: unknown): value is Lab["items"][number] {
+  if (!isPlainRecord(value)) return false;
+  return (
+    typeof value.type === "string" &&
+    value.type.length > 0 &&
+    typeof value.id === "number" &&
+    Number.isInteger(value.id) &&
+    typeof value.x === "number" &&
+    Number.isFinite(value.x) &&
+    typeof value.z === "number" &&
+    Number.isFinite(value.z) &&
+    typeof value.ml === "number" &&
+    Number.isFinite(value.ml) &&
+    value.ml >= 0 &&
+    typeof value.temp === "number" &&
+    Number.isFinite(value.temp) &&
+    isValidQuantities(value.q)
+  );
+}
+
+export function upgrade(raw: unknown): Lab {
+  if (!isPlainRecord(raw) || !Array.isArray(raw.items) || raw.items.length === 0) {
+    throw Error("Corrupted saved lab data");
+  }
+
+  const items = raw.items.map((item) => {
+    if (!isValidVessel(item)) {
+      throw Error("Corrupted saved lab data");
+    }
+    return {
+      ...vessel(item.type, item.id, item.x, item.z),
+      ...item,
+    };
+  });
+
+  const maxId = Math.max(...items.map((item) => item.id));
+  const selectedCandidate =
+    typeof raw.selected === "number" && Number.isInteger(raw.selected)
+      ? raw.selected
+      : items[0].id;
+  const selected = items.some((item) => item.id === selectedCandidate)
+    ? selectedCandidate
+    : items[0].id;
+
+  const log = Array.isArray(raw.log)
+    ? raw.log.filter((entry): entry is string => typeof entry === "string")
+    : [];
+  const next =
+    typeof raw.next === "number" && Number.isInteger(raw.next) && raw.next > maxId
+      ? raw.next
+      : maxId + 1;
+
+  return {
+    items,
+    next,
+    selected,
+    log,
+    notes: typeof raw.notes === "string" ? raw.notes : "",
+    challenge: typeof raw.challenge === "string" ? raw.challenge : "",
+  };
+}
+
+let connection: Promise<IDBDatabase> | undefined;
+
+function openDatabase() {
+  if (!connection) {
+    connection = new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open("chemlab", 1);
+      request.onupgradeneeded = () => request.result.createObjectStore("labs");
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result;
+        db.onversionchange = () => {
+          connection = undefined;
+          db.close();
+        };
+        db.onclose = () => {
+          connection = undefined;
+        };
+        resolve(db);
+      };
+    }).catch((error) => {
+      connection = undefined;
+      throw error;
+    });
+  }
+  return connection;
+}
+
+export async function persist(
+  key: string,
+  value?: Lab,
+): Promise<Lab | undefined> {
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("labs", value ? "readwrite" : "readonly");
+    const store = tx.objectStore("labs");
+    const request = value ? store.put(value, key) : store.get(key);
+    tx.onabort = () => reject(tx.error);
+    tx.oncomplete = () => {
+      try {
+        resolve(
+          value ?? (request.result ? upgrade(request.result) : undefined),
+        );
+      } catch (error) {
+        reject(error);
+      }
+    };
+  });
+}

@@ -1,0 +1,40 @@
+import { launchBrowser } from "./browser.mjs";
+
+const browser = await launchBrowser();
+const page = await browser.newPage({ viewport: { width: 1366, height: 820 } });
+page.on("pageerror", (error) => console.error(error.message));
+page.on("console", (message) => {
+  if (message.type() === "error") console.log(message.text().slice(0, 500));
+});
+await page.goto(process.env.LAB_URL || "http://localhost:3000");
+await page.waitForTimeout(1800);
+await page.screenshot({ path: "./lab.png" });
+page.setDefaultTimeout(7000);
+const button = async (name) =>
+  page.getByRole("button", { name, exact: true }).click();
+await button("Pour");
+await button("Pour into Flask B");
+await page.getByText("Precipitation", { exact: true }).first().waitFor();
+await page.waitForTimeout(700);
+await page.screenshot({ path: "./reaction.png" });
+await button("Undo");
+await button("Reset lab");
+await button("Empty glassware");
+await page.locator(".list button").first().click();
+await button("Add to Beaker A");
+await page.locator(".list button").nth(1).click();
+await button("Add to Beaker A");
+await page.getByText("Neutralisation", { exact: true }).first().waitFor();
+await button("Save lab");
+await button("Save snapshot");
+await page.waitForTimeout(400);
+await page.reload();
+await page.getByText("Neutralisation", { exact: true }).first().waitFor();
+await page.setViewportSize({ width: 390, height: 844 });
+await page.waitForTimeout(600);
+await page.screenshot({ path: "./mobile.png" });
+await button("Inspector");
+await button("Close inspector");
+await button("Show library");
+await button("Hide library");
+await browser.close();
