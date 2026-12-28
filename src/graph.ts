@@ -988,3 +988,7 @@ export const ChemGraph = {
   water,
   colours,
 };
+
+export function registerCustomEntry(entry: Entry) {
+  records.set(entry.id, entry);
+}

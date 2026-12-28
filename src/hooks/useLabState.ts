@@ -17,6 +17,8 @@ import {
   type Vessel,
 } from "../chemistry.ts";
 import { persist, start, type Lab } from "../data.ts";
+import { registerCustomReagent } from "../customReagents.ts";
+import { appendElnEntry } from "../eln.ts";
 import { getVesselSpec } from "../equipment.ts";
 
 type HistoryItem = { state: Lab; replaceNotes: boolean };
@@ -104,6 +106,13 @@ export function useLabState({
   );
 
   function restoreLab(snapshot: Lab) {
+    for (const reagent of snapshot.customReagents || []) {
+      try {
+        registerCustomReagent(reagent);
+      } catch {
+        /* Ignore invalid custom reagent definition. */
+      }
+    }
     setLab(snapshot);
     setSelectedId(
       snapshot.items.some((item) => item.id === snapshot.selected)
@@ -153,7 +162,15 @@ export function useLabState({
     const targetVessel = draftLab.items.find((item) => item.id === targetId)!;
     try {
       const logEntry = updater(targetVessel, draftLab);
-      if (logEntry) draftLab.log.unshift(logEntry);
+      if (logEntry) {
+        draftLab.log.unshift(logEntry);
+        draftLab.elnEntries = appendElnEntry(draftLab.elnEntries || [], {
+          author: draftLab.operator?.name || "Analyst",
+          action: "Lab action",
+          vesselLabel: targetVessel.label,
+          summary: logEntry,
+        });
+      }
       commit(draftLab, false);
       onCloseModal();
       if (isSmallScreen) onCloseSidebarsOnMobile();

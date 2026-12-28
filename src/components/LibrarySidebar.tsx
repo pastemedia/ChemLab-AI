@@ -34,6 +34,7 @@ import {
   X,
 } from "lucide-react";
 import { library } from "../chemistry.ts";
+import type { CustomReagent } from "../customReagents.ts";
 import {
   EQUIPMENT_CATEGORIES,
   EQUIPMENT_ITEMS,
@@ -178,15 +179,21 @@ const matchRank = (
 
 export function LibrarySidebar({
   isSmallScreen,
+  customReagents = [],
   onClose,
   onDispense,
+  onDispenseCustom,
+  onOpenCustomReagent,
   onAddEquipment,
   onSelectTool,
   onOpenGuide,
 }: {
   isSmallScreen: boolean;
+  customReagents?: CustomReagent[];
   onClose: () => void;
   onDispense: (reagentIndex: number) => void;
+  onDispenseCustom?: (reagent: CustomReagent) => void;
+  onOpenCustomReagent?: () => void;
   onAddEquipment: (type: string) => void;
   onSelectTool: (toolName: string) => void;
   onOpenGuide: () => void;
@@ -340,6 +347,25 @@ export function LibrarySidebar({
             </label>
           </div>
           <div className="list">
+            {customReagents.length > 0 && (
+              <>
+                <h4>Custom reagents</h4>
+                {customReagents.map((reagent) => (
+                  <button
+                    key={reagent.id}
+                    type="button"
+                    onClick={() => onDispenseCustom?.(reagent)}
+                  >
+                    <Bottle color={reagent.color} />
+                    <span>
+                      <b>{reagent.formula}</b>
+                      <small>{reagent.name}</small>
+                    </span>
+                    <Plus />
+                  </button>
+                ))}
+              </>
+            )}
             {!QUICK_CATEGORIES.includes(category) && <h4>{category}</h4>}
             {visibleReagents.map(({ entry, index }) => (
               <button
@@ -374,11 +400,24 @@ export function LibrarySidebar({
           </div>
           <div className="foot">
             <span>
-              {visibleReagents.length} chemicals · {category}
+              {visibleReagents.length + customReagents.length} chemicals ·{" "}
+              {category}
             </span>
-            <button title="Lab guide" onClick={onOpenGuide}>
-              <CircleHelp />
-            </button>
+            <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
+              {onOpenCustomReagent && (
+                <button
+                  type="button"
+                  className="mini-custom-btn"
+                  title="Custom Reagent & Recipe Builder"
+                  onClick={onOpenCustomReagent}
+                >
+                  + Custom
+                </button>
+              )}
+              <button title="Lab guide" onClick={onOpenGuide}>
+                <CircleHelp />
+              </button>
+            </div>
           </div>
         </>
       ) : (

@@ -554,6 +554,42 @@ export const EQUIPMENT_ITEMS: readonly EquipmentItem[] = [
       "hazardous waste carboy disposal halogenated heavy metals sharps glass",
     action: "Instrument:waste",
   },
+  {
+    id: "data-analysis",
+    name: "Data Analysis & Calibration",
+    category: "Analytical Instruments",
+    detail: "CSV / JCAMP-DX, R², LOD/LOQ, 95% CI",
+    keywords:
+      "data analysis calibration curve csv jcamp dx spectrum peak area r2 lod loq standard addition",
+    action: "DataAnalysis",
+  },
+  {
+    id: "custom-reagent",
+    name: "Custom Reagent & Recipe Builder",
+    category: "Measuring & Weighing",
+    detail: "Custom M / mg/mL / wt%, pKa & prep recipe",
+    keywords:
+      "custom reagent recipe builder molarity concentration pka ksp dilution prep",
+    action: "CustomReagent",
+  },
+  {
+    id: "ghs-safety",
+    name: "GHS Safety & Reactivity Matrix",
+    category: "Safety & Storage",
+    detail: "GHS H-statements, PubChem & incompatibilities",
+    keywords:
+      "ghs sds safety hazard pictogram h-statement pubchem incompatibility reactivity matrix",
+    action: "Safety",
+  },
+  {
+    id: "eln-inventory",
+    name: "ELN, Inventory & Batch SOP",
+    category: "Safety & Storage",
+    detail: "Hash-chained audit log, lots & SOP export",
+    keywords:
+      "eln electronic lab notebook inventory lot audit trail hash sop batch export sync",
+    action: "ELN",
+  },
 ];
 
 export const VESSEL_TYPES = VESSEL_CATALOG.map((spec) => spec.type);

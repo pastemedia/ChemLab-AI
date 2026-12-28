@@ -406,6 +406,69 @@ try {
   await page.getByRole("heading", { name: "Notebook" }).waitFor();
   await click("Close");
 
+  // 7. Verify independent-lab tools: Custom Reagent, Data Analysis, GHS Safety, ELN & Inventory.
+  await page.locator(".bench-2d-vessel").last().click();
+  await click("Chemicals");
+  await page.getByTitle("Custom Reagent & Recipe Builder").click();
+  await page
+    .getByRole("heading", { name: "Custom Reagent & Recipe Builder" })
+    .waitFor();
+  await page.getByLabel("Custom reagent name").fill("Formic acid");
+  await page.getByLabel("Custom reagent formula").fill("HCOOH");
+  await page.getByLabel("Custom reagent pKa").fill("3.75");
+  await page
+    .getByRole("button", { name: "Save custom reagent", exact: true })
+    .click();
+  await page.getByText(/46\.025 g\/mol/).waitFor();
+  await page
+    .getByRole("button", { name: /Dispense \(mL\)/ })
+    .first()
+    .click();
+
+  await click("Equipment");
+  await page.getByPlaceholder("Search equipment...").fill("Data Analysis");
+  await page
+    .getByRole("button", { name: /Data Analysis & Calibration/i })
+    .first()
+    .click();
+  await page
+    .getByRole("heading", { name: "Data Analysis & Calibration" })
+    .waitFor();
+  await page.getByText(/Predicted unknown:/).waitFor();
+  await page.getByRole("button", { name: /Spectrum \/ Chromatogram/i }).click();
+  await page.locator(".instrument-plot svg polyline").waitFor();
+  await page.locator(".data-table tbody tr").first().waitFor();
+  await click("Close");
+
+  await page.getByPlaceholder("Search equipment...").fill("GHS Safety");
+  await page
+    .getByRole("button", { name: /GHS Safety & Reactivity Matrix/i })
+    .first()
+    .click();
+  await page
+    .getByRole("heading", { name: "GHS Safety & Reactivity Matrix" })
+    .waitFor();
+  await page.getByText(/GHS Hazard Sheet/).waitFor();
+  await click("Close");
+
+  await page.getByPlaceholder("Search equipment...").fill("ELN, Inventory");
+  await page
+    .getByRole("button", { name: /ELN, Inventory & Batch SOP/i })
+    .first()
+    .click();
+  await page
+    .getByRole("heading", { name: "ELN, Inventory & Batch SOP" })
+    .waitFor();
+  await page.getByText(/Chain integrity: Verified/).waitFor();
+  await page.getByRole("button", { name: /Sign & lock entry/i }).click();
+  await page.getByRole("button", { name: /Reagent Inventory/i }).click();
+  await page.getByLabel("Inventory reagent name").fill("Sodium chloride");
+  await page.getByRole("button", { name: "Add lot", exact: true }).click();
+  await page.getByText(/Sodium chloride/).waitFor();
+  await page.getByRole("button", { name: /Batch SOP & Sync/i }).click();
+  await page.getByRole("button", { name: /Batch SOP \(\.md\)/i }).waitFor();
+  await click("Close");
+
   assert.deepEqual(errors, [], `Page errors: ${errors.join("; ")}`);
   assert.deepEqual(
     consoleErrors,
@@ -413,7 +476,7 @@ try {
     `Console errors: ${consoleErrors.join("; ")}`,
   );
   console.log(
-    "UX regression checks passed (Inspector, Tutor hang, RDKit, PubChem, dataset chemicals, kinetics, fallback2d, mobile targets).",
+    "UX regression checks passed (Inspector, Tutor hang, RDKit, PubChem, dataset chemicals, kinetics, fallback2d, independent-lab tools, mobile targets).",
   );
 } finally {
   await browser.close();

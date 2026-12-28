@@ -5,6 +5,7 @@ import { createUnknownLab, type UnknownMode } from "./unknowns.ts";
 import { useLabState } from "./hooks/useLabState.ts";
 import { useLatestHandler } from "./hooks/useLatestHandler.ts";
 import { stepBenchKinetics } from "./kinetics.ts";
+import { dispenseCustomReagent } from "./customReagents.ts";
 import { BenchControls } from "./components/BenchControls.tsx";
 import {
   BenchFallback2D,
@@ -90,6 +91,15 @@ export function App() {
     }
     if (toolName === "Kinetics") {
       setModal("Kinetics");
+      return;
+    }
+    if (
+      toolName === "CustomReagent" ||
+      toolName === "DataAnalysis" ||
+      toolName === "Safety" ||
+      toolName === "ELN"
+    ) {
+      setModal(toolName);
       return;
     }
     if (toolName === "Select") {
@@ -258,6 +268,7 @@ export function App() {
         {showLeftPanel && (
           <LibrarySidebar
             isSmallScreen={isSmallScreen}
+            customReagents={labState.lab.customReagents}
             onClose={() => setShowLeftPanel(false)}
             onDispense={(index) =>
               labState.openDispense(
@@ -267,6 +278,20 @@ export function App() {
                 setAmountText,
               )
             }
+            onDispenseCustom={(reagent) =>
+              labState.editLab((targetVessel, draftLab) => {
+                const amount = reagent.unit === "solid" ? 1 : 25;
+                dispenseCustomReagent(targetVessel, reagent, amount, {
+                  deferSlowKinetics: draftLab.kineticsMode === "timed",
+                });
+                const unitLabel = reagent.unit === "solid" ? "mmol" : "mL";
+                labState.showToast(
+                  `Added ${amount} ${unitLabel} ${reagent.name}`,
+                );
+                return `Added ${amount} ${unitLabel} custom ${reagent.name} (${reagent.formula}) to ${targetVessel.label}`;
+              })
+            }
+            onOpenCustomReagent={() => setModal("CustomReagent")}
             onAddEquipment={labState.addEquipment}
             onSelectTool={handleSelectTool}
             onOpenGuide={() => setModal("Lab guide")}
@@ -405,6 +430,7 @@ export function App() {
                 return `Stepped kinetics +${dtSec} s on ${targetVessel.label} (${res.reactionsRun.join(", ")})`;
               })
             }
+            onOpenSafety={() => setModal("Safety")}
           />
         )}
       </main>
@@ -422,6 +448,7 @@ export function App() {
         graphNodeId={graphNodeId}
         toast={labState.toast}
         onClose={() => setModal("")}
+        onOpenModal={setModal}
         onSetLab={labState.setLab}
         onCommit={labState.commit}
         onEditLab={labState.editLab}

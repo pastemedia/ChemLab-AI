@@ -21,6 +21,7 @@ import { AlchemistEngine } from "../engine.ts";
 import { records } from "../graph.ts";
 import { fmt, isBiphasic, nameOf, type Vessel } from "../chemistry.ts";
 import { hasBenchKineticsReactants } from "../kinetics.ts";
+import { checkIncompatibilities } from "../safety.ts";
 import type { Lab } from "../data.ts";
 import { Calculation } from "./Explorer.tsx";
 
@@ -30,6 +31,7 @@ export function VesselStats({
   sampleTint,
   kineticsMode,
   onAdvanceKinetics,
+  onOpenSafety,
   onOpenGraph,
 }: {
   vessel: Vessel;
@@ -37,6 +39,7 @@ export function VesselStats({
   sampleTint: string;
   kineticsMode?: "instant" | "timed";
   onAdvanceKinetics?: (dtSec: number) => void;
+  onOpenSafety?: () => void;
   onOpenGraph: (id: string) => void;
 }) {
   const entries = Object.entries(vessel.q);
@@ -48,6 +51,11 @@ export function VesselStats({
     !vessel.frozen &&
     vessel.ml > 0 &&
     hasBenchKineticsReactants(vessel).length > 0;
+  const severeAlerts = vessel.mystery
+    ? []
+    : checkIncompatibilities(Object.keys(vessel.q), vessel.ml > 0).filter(
+        (a) => a.severity === "critical" || a.severity === "high",
+      );
   return (
     <>
       <div className="stats">
@@ -82,6 +90,11 @@ export function VesselStats({
             </span>
           )}
         </div>
+      )}
+      {severeAlerts.length > 0 && onOpenSafety && (
+        <button type="button" className="hazard-pill" onClick={onOpenSafety}>
+          ⚠ {severeAlerts.length} reactivity warning(s) · View GHS
+        </button>
       )}
       {canStepKinetics && (
         <button
@@ -209,6 +222,7 @@ export function InspectorPanel({
   onOpenMolecularView,
   onOpenNotebook,
   onAdvanceKinetics,
+  onOpenSafety,
 }: {
   lab: Lab;
   selectedVessel: Vessel;
@@ -221,6 +235,7 @@ export function InspectorPanel({
   onOpenMolecularView: () => void;
   onOpenNotebook: () => void;
   onAdvanceKinetics?: (dtSec: number) => void;
+  onOpenSafety?: () => void;
 }) {
   const showResults =
     selectedVessel.events.length > 0 ||
@@ -291,6 +306,7 @@ export function InspectorPanel({
           sampleTint={sampleTint}
           kineticsMode={lab.kineticsMode}
           onAdvanceKinetics={onAdvanceKinetics}
+          onOpenSafety={onOpenSafety}
           onOpenGraph={onOpenGraph}
         />
         <button className="molecule" onClick={onOpenMolecularView}>

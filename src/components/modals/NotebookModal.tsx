@@ -8,10 +8,12 @@ export function NotebookModal({
   lab,
   onSetLab,
   onOpenGraph,
+  onOpenEln,
 }: {
   lab: Lab;
   onSetLab: (lab: Lab) => void;
   onOpenGraph: (id: string) => void;
+  onOpenEln?: () => void;
 }) {
   return (
     <>
@@ -26,6 +28,11 @@ export function NotebookModal({
           <Printer />
           Print report
         </button>
+        {onOpenEln && (
+          <button type="button" onClick={onOpenEln}>
+            ELN, Inventory &amp; SOP
+          </button>
+        )}
         <button
           type="button"
           onClick={() => {

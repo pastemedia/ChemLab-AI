@@ -43,6 +43,28 @@ import {
   stepBenchKinetics,
 } from "../src/kinetics.ts";
 import { createUnknownLab, gradeUnknown } from "../src/unknowns.ts";
+import {
+  computeCustomMolarity,
+  computePrepRecipe,
+  createCustomReagent,
+  dispenseCustomReagent,
+} from "../src/customReagents.ts";
+import {
+  detectAndIntegratePeaks,
+  fitCalibrationCurve,
+  parseCsvTable,
+  parseJcampDx,
+  predictUnknownConcentration,
+  SAMPLE_DATASETS,
+} from "../src/dataAnalysis.ts";
+import { checkIncompatibilities, getGhsProfile } from "../src/safety.ts";
+import {
+  appendElnEntry,
+  buildBatchSopMarkdown,
+  deductInventory,
+  inventoryStatus,
+  verifyElnChain,
+} from "../src/eln.ts";
 import { classify, explainSample, predict } from "../src/tutor.ts";
 import {
   createMemoTool,
@@ -1170,4 +1192,147 @@ test("coupled bench kinetics defers slow reactions in timed mode and integrates 
     catalysed.gas > uncatalysed.gas,
     `Expected Fe3+-catalysed H2O2 to evolve more O2: cat=${catalysed.gas}, uncat=${uncatalysed.gas}`,
   );
+});
+
+test("custom reagent builder computes molarities, prep recipes, and shifts live pH for weak acids", () => {
+  const formic = createCustomReagent({
+    name: "Formic acid",
+    formula: "HCOOH",
+    unit: "M",
+    concentration: 0.1,
+    pka: [3.75],
+  });
+  assert.ok(Math.abs(formic.molarMass - 46.025) < 0.05);
+  assert.equal(computeCustomMolarity(formic), 0.1);
+  const recipe = computePrepRecipe(formic, 250);
+  assert.ok(Math.abs(recipe.mmolNeeded - 25) < 1e-8);
+  assert.ok(Math.abs(recipe.massGrams - 1.1506) < 0.01);
+
+  const mgMl = createCustomReagent({
+    name: "Sodium chloride",
+    formula: "NaCl",
+    unit: "mg/mL",
+    concentration: 58.44,
+  });
+  assert.ok(Math.abs(computeCustomMolarity(mgMl) - 1.0) < 0.01);
+
+  const wt = createCustomReagent({
+    name: "Ethanol 70%",
+    formula: "C2H5OH",
+    unit: "wt%",
+    concentration: 70,
+    density: 0.867,
+  });
+  assert.ok(computeCustomMolarity(wt) > 13 && computeCustomMolarity(wt) < 13.5);
+
+  const neat = createCustomReagent({
+    name: "Acetone neat",
+    formula: "C3H6O",
+    unit: "pure_liquid",
+    density: 0.784,
+  });
+  assert.ok(
+    computeCustomMolarity(neat) > 13.4 && computeCustomMolarity(neat) < 13.6,
+  );
+
+  const v = make();
+  dispenseCustomReagent(v, formic, 100);
+  const measuredPh = ph(v);
+  assert.ok(
+    measuredPh !== null && Math.abs(measuredPh - 2.38) < 0.1,
+    `Expected ~2.38 pH for 0.10 M formic acid, got ${measuredPh}`,
+  );
+});
+
+test("real data analysis fits OLS calibration curves, LOD/LOQ, 95% CI, JCAMP-DX, and peak areas", () => {
+  const pts = parseCsvTable(SAMPLE_DATASETS.kmno4_uvvis);
+  assert.equal(pts.length, 10);
+  const fit = fitCalibrationCurve(pts, { mode: "external" });
+  assert.ok(fit.rSquared > 0.999);
+  assert.ok(fit.lod > 0 && fit.loq > fit.lod);
+
+  const pred = predictUnknownConcentration(fit, [0.48, 0.482]);
+  assert.ok(Math.abs(pred.concentration - 0.2) < 0.01);
+  assert.ok(
+    pred.ci95 > 0 &&
+      pred.lower95 < pred.concentration &&
+      pred.upper95 > pred.concentration,
+  );
+
+  const stdAdd = fitCalibrationCurve(
+    [
+      { x: 0, y: 0.2 },
+      { x: 1, y: 0.4 },
+      { x: 2, y: 0.6 },
+      { x: 3, y: 0.8 },
+    ],
+    { mode: "standard_addition" },
+  );
+  assert.ok(Math.abs(stdAdd.standardAdditionConc - 1.0) < 1e-8);
+
+  const spec = parseJcampDx(SAMPLE_DATASETS.sample_jcamp);
+  assert.ok(spec.points.length >= 20);
+  const peaks = detectAndIntegratePeaks(spec.points, {
+    thresholdPct: 15,
+    invert: true,
+  });
+  assert.ok(peaks.length >= 1);
+  assert.ok(peaks[0].area > 0);
+  assert.ok(Math.abs(peaks.reduce((s, p) => s + p.relAreaPct, 0) - 100) < 1e-6);
+});
+
+test("GHS safety profiles and pairwise incompatibility matrix detect critical hazards", () => {
+  const naGhs = getGhsProfile("element:Na");
+  assert.equal(naGhs.signalWord, "Danger");
+  assert.ok(naGhs.pictograms.includes("GHS02"));
+
+  const naWater = checkIncompatibilities(["element:Na"], true);
+  assert.ok(naWater.some((a) => a.severity === "critical"));
+
+  const oxOrg = checkIncompatibilities(["MnO4", "ref:C2H5OH"], true);
+  assert.ok(oxOrg.some((a) => a.severity === "critical"));
+
+  const catH2o2 = checkIncompatibilities(["ref:H2O2", "Fe3"], true);
+  assert.ok(catH2o2.some((a) => a.severity === "high"));
+
+  const acidCarb = checkIncompatibilities(["H", "CO3"], true);
+  assert.ok(acidCarb.some((a) => a.severity === "high"));
+});
+
+test("ELN hash chain detects tampering, tracks inventory status, and redacts mystery samples in SOP export", () => {
+  let chain = appendElnEntry([], {
+    author: "Dr. Patel",
+    action: "Add",
+    vesselLabel: "Beaker A",
+    summary: "Added 25 mL HCl",
+    timestamp: "2026-12-28T10:00:00.000Z",
+  });
+  chain = appendElnEntry(chain, {
+    author: "Dr. Patel",
+    action: "Sign-off",
+    vesselLabel: "Bench",
+    summary: "Verified endpoint",
+    signed: true,
+    timestamp: "2026-12-28T10:05:00.000Z",
+  });
+  assert.deepEqual(verifyElnChain(chain), { valid: true, brokenIndex: -1 });
+
+  const tampered = structuredClone(chain);
+  tampered[0].summary = "Modified record";
+  assert.equal(verifyElnChain(tampered).valid, false);
+  assert.equal(verifyElnChain(tampered).brokenIndex, 0);
+
+  const lab = start(false);
+  lab.inventory = deductInventory(lab.inventory, "HCl", 450);
+  const hclLot = lab.inventory.find((item) => item.formula === "HCl");
+  assert.equal(inventoryStatus(hclLot, "2026-12-28"), "low");
+  assert.equal(
+    inventoryStatus({ ...hclLot, expiryDate: "2025-01-01" }, "2026-12-28"),
+    "expired",
+  );
+
+  const org = createUnknownLab("organic", 999);
+  const sop = buildBatchSopMarkdown(org);
+  assert.ok(sop.includes("[Mystery sample redacted]"));
+  assert.ok(!/Caffeine|C₈H₁₀N₄O₂/i.test(sop));
 });

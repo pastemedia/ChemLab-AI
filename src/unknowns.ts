@@ -1,5 +1,17 @@
 import { add, library, vessel } from "./chemistry.ts";
 import type { Lab } from "./data.ts";
+import { DEFAULT_OPERATOR, defaultInventory } from "./eln.ts";
+
+function unknownLabDefaults() {
+  return {
+    kineticsMode: "instant" as const,
+    customReagents: [],
+    operator: { ...DEFAULT_OPERATOR },
+    elnEntries: [],
+    inventory: defaultInventory(),
+    syncEndpoint: "",
+  };
+}
 
 export type UnknownMode = "titration" | "cation" | "organic";
 
@@ -93,7 +105,7 @@ export function createUnknownLab(mode: UnknownMode, rawSeed?: number): Lab {
       notes: "",
       challenge: "Unknown Acid Titration",
       assignment,
-      kineticsMode: "instant" as const,
+      ...unknownLabDefaults(),
     };
   }
 
@@ -127,7 +139,7 @@ export function createUnknownLab(mode: UnknownMode, rawSeed?: number): Lab {
       notes: "",
       challenge: "Qualitative Cation ID",
       assignment,
-      kineticsMode: "instant" as const,
+      ...unknownLabDefaults(),
     };
   }
 
@@ -166,7 +178,7 @@ export function createUnknownLab(mode: UnknownMode, rawSeed?: number): Lab {
     notes: "",
     challenge: "Unknown Organic ID",
     assignment,
-    kineticsMode: "instant" as const,
+    ...unknownLabDefaults(),
   };
 }
 

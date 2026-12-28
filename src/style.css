@@ -1514,3 +1514,230 @@ dialog p[role="status"] {
   background: #7048ec12;
   border-color: #8358ff55;
 }
+.lab-tool {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.tool-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 10px;
+}
+.tool-tabs button {
+  padding: 7px 13px;
+  border-radius: 999px;
+  font-size: 13px;
+  background: #f5f4fb;
+  color: #454563;
+  border: 1px solid transparent;
+}
+.tool-tabs button.active-tab {
+  background: var(--purple);
+  color: white;
+}
+.tool-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: #faf9fe;
+}
+.tool-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 10px;
+}
+.tool-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: #5b5b78;
+}
+.tool-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.tool-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: white;
+}
+.tool-row p {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: #686881;
+}
+.swatch-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  margin-right: 6px;
+}
+.recipe-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: #f1edff;
+  color: #4c359d;
+  font-size: 13px;
+}
+.severity-card {
+  border-radius: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+}
+.severity-card b {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.severity-card p {
+  margin: 4px 0;
+  font-size: 13px;
+}
+.severity-card.critical {
+  background: #fff0f0;
+  border-color: #f5b5b5;
+  color: #9e2a2b;
+}
+.severity-card.high {
+  background: #fff4e6;
+  border-color: #ffd8a8;
+  color: #b45309;
+}
+.severity-card.moderate {
+  background: #fefce8;
+  border-color: #fde68a;
+  color: #854d0e;
+}
+.ghs-card {
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: white;
+}
+.ghs-card p {
+  margin: 6px 0 2px;
+  font-size: 12.5px;
+}
+.ghs-card small {
+  color: #686881;
+}
+.ghs-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.ghs-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid;
+  font-size: 11px;
+  font-weight: 600;
+  background: white;
+}
+.signal-pill {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #f5f4fb;
+  color: #454563;
+}
+.inv-pill {
+  display: inline-block;
+  margin-left: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+.inv-pill.ok {
+  background: #e9fbf3;
+  color: #0e6f46;
+}
+.inv-pill.low {
+  background: #fff4e6;
+  color: #b45309;
+}
+.inv-pill.expired {
+  background: #fff0f0;
+  color: #9e2a2b;
+}
+.hazard-pill {
+  width: 100%;
+  margin: 6px 0;
+  padding: 7px 10px;
+  border-radius: 9px;
+  background: #fff0f0;
+  border: 1px solid #f5b5b5;
+  color: #9e2a2b;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+}
+.upload-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-radius: 9px;
+  background: #f5f4fb;
+  border: 1px solid #d9d5f3;
+  color: #454563;
+  font-size: 13px;
+  cursor: pointer;
+}
+.table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+.data-table th,
+.data-table td {
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+}
+.data-table th {
+  background: #f5f4fb;
+  color: #454563;
+  font-weight: 600;
+}
+.mini-custom-btn {
+  padding: 4px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  border-radius: 999px;
+  background: #f1edff;
+  color: var(--purple);
+  border: 1px solid #d9d0fb;
+  white-space: nowrap;
+}
+@media (max-width: 640px) {
+  .tool-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

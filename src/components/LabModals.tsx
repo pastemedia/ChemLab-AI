@@ -28,6 +28,22 @@ const MolecularView = React.lazy(() =>
 const PeriodicTable = React.lazy(() =>
   import("./PeriodicTable.tsx").then((m) => ({ default: m.PeriodicTable })),
 );
+const CustomReagentModal = React.lazy(() =>
+  import("./modals/CustomReagentModal.tsx").then((m) => ({
+    default: m.CustomReagentModal,
+  })),
+);
+const DataAnalysisModal = React.lazy(() =>
+  import("./modals/DataAnalysisModal.tsx").then((m) => ({
+    default: m.DataAnalysisModal,
+  })),
+);
+const SafetyModal = React.lazy(() =>
+  import("./modals/SafetyModal.tsx").then((m) => ({ default: m.SafetyModal })),
+);
+const ElnModal = React.lazy(() =>
+  import("./modals/ElnModal.tsx").then((m) => ({ default: m.ElnModal })),
+);
 
 const WIDE_MODALS = new Set([
   "Periodic Table",
@@ -36,6 +52,10 @@ const WIDE_MODALS = new Set([
   "Instrument",
   "Kinetics",
   "Challenges",
+  "CustomReagent",
+  "DataAnalysis",
+  "Safety",
+  "ELN",
 ]);
 
 const ACTION_MODALS = new Set([
@@ -63,6 +83,7 @@ export function LabModals({
   graphNodeId,
   toast,
   onClose,
+  onOpenModal,
   onSetLab,
   onCommit,
   onEditLab,
@@ -93,6 +114,7 @@ export function LabModals({
   graphNodeId: string;
   toast: string;
   onClose: () => void;
+  onOpenModal?: (modal: string) => void;
   onSetLab: (lab: Lab) => void;
   onCommit: (lab: Lab, replaceNotes?: boolean) => void;
   onEditLab: (
@@ -132,7 +154,15 @@ export function LabModals({
         "Instrument")
       : modal === "Kinetics"
         ? "Kinetics & Rate Simulator"
-        : modal;
+        : modal === "CustomReagent"
+          ? "Custom Reagent & Recipe Builder"
+          : modal === "DataAnalysis"
+            ? "Data Analysis & Calibration"
+            : modal === "Safety"
+              ? "GHS Safety & Reactivity Matrix"
+              : modal === "ELN"
+                ? "ELN, Inventory & Batch SOP"
+                : modal;
 
   return (
     <dialog
@@ -244,6 +274,37 @@ export function LabModals({
               lab={lab}
               onSetLab={onSetLab}
               onOpenGraph={onOpenGraph}
+              onOpenEln={onOpenModal ? () => onOpenModal("ELN") : undefined}
+            />
+          )}
+
+          {modal === "CustomReagent" && (
+            <CustomReagentModal
+              lab={lab}
+              selectedVessel={selectedVessel}
+              onSetLab={onSetLab}
+              onEditLab={onEditLab}
+              onShowToast={onShowToast}
+            />
+          )}
+
+          {modal === "DataAnalysis" && (
+            <DataAnalysisModal
+              onRecord={(summary) => onEditLab(() => summary)}
+            />
+          )}
+
+          {modal === "Safety" && (
+            <SafetyModal lab={lab} selectedVessel={selectedVessel} />
+          )}
+
+          {modal === "ELN" && (
+            <ElnModal
+              lab={lab}
+              onSetLab={onSetLab}
+              onCommit={onCommit}
+              onRestoreLab={onRestoreLab}
+              onShowToast={onShowToast}
             />
           )}
 

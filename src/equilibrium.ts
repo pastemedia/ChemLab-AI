@@ -81,6 +81,21 @@ const POLYPROTIC_ACIDS: readonly { id: string; ks: readonly number[] }[] = [
   { id: "ref:C7H6O3", ks: [1.07e-3] },
 ];
 
+const customWeakAcids = new Map<string, readonly number[]>();
+
+export function registerCustomWeakAcid(id: string, ks: readonly number[]) {
+  if (!ks.length) customWeakAcids.delete(id);
+  else customWeakAcids.set(id, ks);
+}
+
+function allWeakAcids() {
+  if (!customWeakAcids.size) return POLYPROTIC_ACIDS;
+  return [
+    ...POLYPROTIC_ACIDS,
+    ...[...customWeakAcids.entries()].map(([id, ks]) => ({ id, ks })),
+  ];
+}
+
 function acidChargeStats(hydrogen: number, ks: readonly number[]) {
   if (ks.length === 1) {
     const alpha1 = ks[0] / (hydrogen + ks[0]);
@@ -191,9 +206,9 @@ export function aqueous(mixture: Mixture) {
     molarity("HCO3") +
     2 * molarity("CO3");
 
-  const activePoly = POLYPROTIC_ACIDS.filter(({ id }) => quantities[id]).map(
-    ({ id, ks }) => ({ amount: molarity(id), ks }),
-  );
+  const activePoly = allWeakAcids()
+    .filter(({ id }) => quantities[id])
+    .map(({ id, ks }) => ({ amount: molarity(id), ks }));
 
   // First hydrolysis only, approximate pKa values of hydrated metal ions.
   const hydrolysis = METAL_HYDROLYSIS.filter(([id]) => quantities[id]).map(
@@ -413,9 +428,9 @@ export function solveCoupledEquilibrium(
     if (z) targetCharge += (z * mmol) / volumeMl;
   }
 
-  const activePoly = POLYPROTIC_ACIDS.filter(({ id }) => quantities[id]).map(
-    ({ id, ks }) => ({ amount: molar(id), ks }),
-  );
+  const activePoly = allWeakAcids()
+    .filter(({ id }) => quantities[id])
+    .map(({ id, ks }) => ({ amount: molar(id), ks }));
 
   // Track current precipitated solid concentrations (mol/L equivalent).
   const solidConc: Record<string, number> = {};

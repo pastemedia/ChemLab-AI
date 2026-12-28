@@ -1,4 +1,12 @@
 import { add, vessel } from "./chemistry.ts";
+import { registerCustomReagent, type CustomReagent } from "./customReagents.ts";
+import {
+  DEFAULT_OPERATOR,
+  defaultInventory,
+  type ElnEntry,
+  type InventoryItem,
+  type OperatorProfile,
+} from "./eln.ts";
 import type { UnknownAssignment } from "./unknowns.ts";
 
 export function start(blank = false) {
@@ -24,6 +32,11 @@ export function start(blank = false) {
     challenge: "",
     assignment: null as UnknownAssignment | null,
     kineticsMode: "instant" as "instant" | "timed",
+    customReagents: [] as CustomReagent[],
+    operator: { ...DEFAULT_OPERATOR } as OperatorProfile,
+    elnEntries: [] as ElnEntry[],
+    inventory: defaultInventory() as InventoryItem[],
+    syncEndpoint: "",
   };
 }
 
@@ -107,6 +120,59 @@ export function upgrade(raw: unknown): Lab {
       ? (raw.assignment as UnknownAssignment)
       : null;
 
+  const customReagents = Array.isArray(raw.customReagents)
+    ? raw.customReagents.filter(
+        (item): item is CustomReagent =>
+          isPlainRecord(item) &&
+          typeof item.id === "string" &&
+          typeof item.name === "string" &&
+          typeof item.formula === "string" &&
+          typeof item.molarMass === "number",
+      )
+    : [];
+  for (const reagent of customReagents) {
+    try {
+      registerCustomReagent(reagent);
+    } catch {
+      /* Ignore malformed legacy custom reagent entries. */
+    }
+  }
+
+  const operator: OperatorProfile =
+    isPlainRecord(raw.operator) && typeof raw.operator.name === "string"
+      ? {
+          name: raw.operator.name,
+          role:
+            typeof raw.operator.role === "string"
+              ? raw.operator.role
+              : DEFAULT_OPERATOR.role,
+          labName:
+            typeof raw.operator.labName === "string"
+              ? raw.operator.labName
+              : DEFAULT_OPERATOR.labName,
+        }
+      : { ...DEFAULT_OPERATOR };
+
+  const elnEntries = Array.isArray(raw.elnEntries)
+    ? raw.elnEntries.filter(
+        (entry): entry is ElnEntry =>
+          isPlainRecord(entry) &&
+          typeof entry.id === "string" &&
+          typeof entry.hash === "string" &&
+          typeof entry.prevHash === "string",
+      )
+    : [];
+
+  const inventory = Array.isArray(raw.inventory)
+    ? raw.inventory.filter(
+        (item): item is InventoryItem =>
+          isPlainRecord(item) &&
+          typeof item.id === "string" &&
+          typeof item.name === "string" &&
+          typeof item.quantity === "number",
+      )
+    : defaultInventory();
+
   return {
     items,
     next,
@@ -116,6 +182,11 @@ export function upgrade(raw: unknown): Lab {
     challenge: typeof raw.challenge === "string" ? raw.challenge : "",
     assignment,
     kineticsMode: raw.kineticsMode === "timed" ? "timed" : "instant",
+    customReagents,
+    operator,
+    elnEntries,
+    inventory,
+    syncEndpoint: typeof raw.syncEndpoint === "string" ? raw.syncEndpoint : "",
   };
 }
 
