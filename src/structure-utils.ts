@@ -25,7 +25,8 @@ export function isUsableCompound(record: unknown): record is Compound {
     candidate.SMILES.length > 0 &&
     typeof candidate.MolecularFormula === "string" &&
     ["Title", "IUPACName", "alias", "InChIKey"].every(
-      (key) => candidate[key] === undefined || typeof candidate[key] === "string",
+      (key) =>
+        candidate[key] === undefined || typeof candidate[key] === "string",
     ) &&
     ["string", "number"].includes(typeof candidate.MolecularWeight)
   );

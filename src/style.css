@@ -1435,3 +1435,82 @@ dialog p[role="status"] {
     align-items: stretch;
   }
 }
+.error-boundary {
+  max-width: 480px;
+  margin: 12vh auto;
+  padding: 24px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: white;
+  box-shadow: 0 12px 32px #362e7818;
+  text-align: center;
+}
+.error-boundary h2 {
+  margin-bottom: 8px;
+}
+.error-boundary .quick {
+  margin-top: 16px;
+  justify-content: center;
+}
+.bench-2d {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 50% 35%, #ffffff 0%, #eef0fa 100%);
+  padding: 64px 20px 104px;
+}
+.bench-2d-banner {
+  position: absolute;
+  top: 64px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: #f5f4fb;
+  border: 1px solid #d9d5f3;
+  color: #4c359d;
+  font-size: 12px;
+  font-weight: 560;
+  white-space: nowrap;
+}
+.bench-2d-banner button {
+  padding: 4px 10px;
+  font-size: 12px;
+  border-radius: 999px;
+  background: white;
+  border: 1px solid #c9c3ec;
+  color: var(--purple);
+}
+.bench-2d-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px;
+  align-items: flex-end;
+  justify-content: center;
+  width: 100%;
+  max-width: 780px;
+}
+.bench-2d-vessel {
+  background: transparent;
+  border: 2px solid transparent;
+  border-radius: 16px;
+  padding: 8px 10px;
+  cursor: pointer;
+  transition:
+    transform 0.12s ease,
+    border-color 0.12s ease;
+}
+.bench-2d-vessel:hover {
+  transform: translateY(-2px);
+}
+.bench-2d-vessel.selected {
+  background: #7048ec12;
+  border-color: #8358ff55;
+}

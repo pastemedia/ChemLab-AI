@@ -40,15 +40,15 @@ function Compare({ first, second }: { first: Entry; second?: Entry }) {
           <b>{second.name}</b>
         </div>
       )}
-      {[...new Set([...Object.keys(leftProps), ...Object.keys(rightProps)])].map(
-        (key) => (
-          <div key={key}>
-            <span>{key}</span>
-            <b>{leftProps[key] || "—"}</b>
-            {second && <b>{rightProps[key] || "—"}</b>}
-          </div>
-        ),
-      )}
+      {[
+        ...new Set([...Object.keys(leftProps), ...Object.keys(rightProps)]),
+      ].map((key) => (
+        <div key={key}>
+          <span>{key}</span>
+          <b>{leftProps[key] || "—"}</b>
+          {second && <b>{rightProps[key] || "—"}</b>}
+        </div>
+      ))}
     </div>
   );
 }
@@ -140,7 +140,9 @@ export function Explorer({
   const normalizedQuery = normalizeSearch(query);
   const matches = allRecords
     .filter((entry) =>
-      normalizeSearch(entry.name + " " + entry.formula).includes(normalizedQuery),
+      normalizeSearch(entry.name + " " + entry.formula).includes(
+        normalizedQuery,
+      ),
     )
     .sort(
       (first, second) =>
@@ -236,11 +238,7 @@ export function Explorer({
             <button
               onClick={() =>
                 setCompareId(
-                  compareId
-                    ? ""
-                    : current.id === "H2O"
-                      ? "stock:CuSO₄"
-                      : "H2O",
+                  compareId ? "" : current.id === "H2O" ? "stock:CuSO₄" : "H2O",
                 )
               }
             >
@@ -265,7 +263,9 @@ export function Explorer({
               >
                 {allRecords
                   .filter((entry) => entry.id !== currentId)
-                  .sort((first, second) => first.name.localeCompare(second.name))
+                  .sort((first, second) =>
+                    first.name.localeCompare(second.name),
+                  )
                   .map((entry) => (
                     <option key={entry.id} value={entry.id}>
                       {entry.name} · {entry.formula}
@@ -397,8 +397,8 @@ export function Calculation({
           term.available !== undefined && (
             <p key={term.id}>
               {nameOf(term.id)} · {formatSig(term.available)} ÷{" "}
-              {term.coefficient} = {formatSig(term.available / term.coefficient)}{" "}
-              mmol
+              {term.coefficient} ={" "}
+              {formatSig(term.available / term.coefficient)} mmol
             </p>
           ),
       )}
@@ -408,8 +408,8 @@ export function Calculation({
           {(isOutput ? step.outputs : step.inputs).map((term) => (
             <button key={term.id} onClick={() => go(term.id)}>
               <span>
-                {nameOf(term.id)} · {term.coefficient} × {formatSig(step.extent)}{" "}
-                mmol
+                {nameOf(term.id)} · {term.coefficient} ×{" "}
+                {formatSig(step.extent)} mmol
                 <br />
                 {formatSig(term.grams)} g
               </span>

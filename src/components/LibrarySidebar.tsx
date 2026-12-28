@@ -97,15 +97,30 @@ function EquipmentItemIcon({ item }: { item: EquipmentItem }) {
   if (item.category === "Analytical Instruments") return <Microscope />;
   if (item.id === "waste") return <Trash2 />;
   if (item.id === "fume-hood") return <Wind />;
-  if (item.id === "explosion-fridge" || item.id === "chiller" || item.id === "lyophilizer") {
+  if (
+    item.id === "explosion-fridge" ||
+    item.id === "chiller" ||
+    item.id === "lyophilizer"
+  ) {
     return <Snowflake />;
   }
   if (item.category === "Safety & Storage") return <ShieldAlert />;
-  if (item.id === "hotplate-stirrer" || item.id === "heating-mantle" || item.id === "oven-furnace" || item.id === "bunsen" || item.id === "microwave" || item.id === "autoclave") {
+  if (
+    item.id === "hotplate-stirrer" ||
+    item.id === "heating-mantle" ||
+    item.id === "oven-furnace" ||
+    item.id === "bunsen" ||
+    item.id === "microwave" ||
+    item.id === "autoclave"
+  ) {
     return <Flame />;
   }
   if (item.id === "sonicator") return <Waves />;
-  if (item.id === "vortex-shaker" || item.id === "centrifuge" || item.id === "rotavap") {
+  if (
+    item.id === "vortex-shaker" ||
+    item.id === "centrifuge" ||
+    item.id === "rotavap"
+  ) {
     return <RefreshCw />;
   }
   if (item.id === "balance") return <Scale />;
@@ -114,7 +129,8 @@ function EquipmentItemIcon({ item }: { item: EquipmentItem }) {
   if (item.id === "burette-pipette") return <Gauge />;
   if (item.id === "thermometer") return <Thermometer />;
   if (item.id === "milli-q" || item.id === "sps") return <Droplets />;
-  if (item.id === "filter-funnel" || item.id === "vacuum-pump") return <Funnel />;
+  if (item.id === "filter-funnel" || item.id === "vacuum-pump")
+    return <Funnel />;
   if (item.id === "glovebox" || item.id === "desiccator" || item.id === "tlc") {
     return <Box />;
   }
@@ -229,7 +245,10 @@ export function LibrarySidebar({
   }, [equipmentCategory, normalizedEquipQuery]);
 
   const visibleItemsByCategory = useMemo(() => {
-    const groups = new Map<string, { item: EquipmentItem; rank: number; idx: number }[]>();
+    const groups = new Map<
+      string,
+      { item: EquipmentItem; rank: number; idx: number }[]
+    >();
     EQUIPMENT_ITEMS.forEach((item, idx) => {
       const matchesCat =
         equipmentCategory === "All" || item.category === equipmentCategory;
@@ -238,7 +257,13 @@ export function LibrarySidebar({
         item.name,
         item.detail,
         normalizeText(
-          item.name + " " + item.detail + " " + item.category + " " + item.keywords,
+          item.name +
+            " " +
+            item.detail +
+            " " +
+            item.category +
+            " " +
+            item.keywords,
         ),
         normalizedEquipQuery,
       );
@@ -389,10 +414,7 @@ export function LibrarySidebar({
           <div className="list">
             {visibleVessels.length > 0 && <h4>Glassware &amp; vessels</h4>}
             {visibleVessels.map((spec) => (
-              <button
-                key={spec.type}
-                onClick={() => onAddEquipment(spec.type)}
-              >
+              <button key={spec.type} onClick={() => onAddEquipment(spec.type)}>
                 <VesselIcon type={spec.type} />
                 <span>
                   <b>{spec.type}</b>

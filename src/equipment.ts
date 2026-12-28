@@ -263,7 +263,8 @@ export const EQUIPMENT_ITEMS: readonly EquipmentItem[] = [
     name: "Kinetics & Rate Simulator",
     category: "Analytical Instruments",
     detail: "Arrhenius k(T), half-life & [C](t) clock",
-    keywords: "kinetics rate law arrhenius half life catalyst microwave time concentration",
+    keywords:
+      "kinetics rate law arrhenius half life catalyst microwave time concentration",
     action: "Kinetics",
   },
 
@@ -447,7 +448,8 @@ export const EQUIPMENT_ITEMS: readonly EquipmentItem[] = [
     name: "Vacuum Pump",
     category: "Purification & Vacuum",
     detail: "Suction filtration · Diaphragm / Vane",
-    keywords: "vacuum pump diaphragm rotary vane oil-free suction filter funnel",
+    keywords:
+      "vacuum pump diaphragm rotary vane oil-free suction filter funnel",
     action: "Filter",
   },
   {
@@ -539,7 +541,8 @@ export const EQUIPMENT_ITEMS: readonly EquipmentItem[] = [
     name: "Personal Protective Equipment (PPE)",
     category: "Safety & Storage",
     detail: "Goggles, coat, gloves & respirator",
-    keywords: "ppe lab coat goggles face shield gloves nitrile neoprene respirator",
+    keywords:
+      "ppe lab coat goggles face shield gloves nitrile neoprene respirator",
     action: "Instrument:ppe",
   },
   {
@@ -547,7 +550,8 @@ export const EQUIPMENT_ITEMS: readonly EquipmentItem[] = [
     name: "Hazardous Waste Containers",
     category: "Safety & Storage",
     detail: "Segregated disposal carboys & bins",
-    keywords: "hazardous waste carboy disposal halogenated heavy metals sharps glass",
+    keywords:
+      "hazardous waste carboy disposal halogenated heavy metals sharps glass",
     action: "Instrument:waste",
   },
 ];

@@ -23,6 +23,7 @@ export function start(blank = false) {
     notes: "",
     challenge: "",
     assignment: null as UnknownAssignment | null,
+    kineticsMode: "instant" as "instant" | "timed",
   };
 }
 
@@ -61,7 +62,11 @@ function isValidVessel(value: unknown): value is Lab["items"][number] {
 }
 
 export function upgrade(raw: unknown): Lab {
-  if (!isPlainRecord(raw) || !Array.isArray(raw.items) || raw.items.length === 0) {
+  if (
+    !isPlainRecord(raw) ||
+    !Array.isArray(raw.items) ||
+    raw.items.length === 0
+  ) {
     throw Error("Corrupted saved lab data");
   }
 
@@ -88,7 +93,9 @@ export function upgrade(raw: unknown): Lab {
     ? raw.log.filter((entry): entry is string => typeof entry === "string")
     : [];
   const next =
-    typeof raw.next === "number" && Number.isInteger(raw.next) && raw.next > maxId
+    typeof raw.next === "number" &&
+    Number.isInteger(raw.next) &&
+    raw.next > maxId
       ? raw.next
       : maxId + 1;
 
@@ -108,6 +115,7 @@ export function upgrade(raw: unknown): Lab {
     notes: typeof raw.notes === "string" ? raw.notes : "",
     challenge: typeof raw.challenge === "string" ? raw.challenge : "",
     assignment,
+    kineticsMode: raw.kineticsMode === "timed" ? "timed" : "instant",
   };
 }
 

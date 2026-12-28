@@ -147,10 +147,14 @@ export function Motion(setup: MotionSetup) {
         THREE.MeshBasicMaterial
       >;
       mesh.scale.setScalar(
-        isThermal ? r * (1 + progress * 0.24) : surface * (0.08 + 0.9 * progress),
+        isThermal
+          ? r * (1 + progress * 0.24)
+          : surface * (0.08 + 0.9 * progress),
       );
       mesh.material.opacity =
-        (1 - progress) * Math.min(1, Math.max(0, (fx.duration - elapsed) * 3)) * 0.86;
+        (1 - progress) *
+        Math.min(1, Math.max(0, (fx.duration - elapsed) * 3)) *
+        0.86;
     });
   });
 

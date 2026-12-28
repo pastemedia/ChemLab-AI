@@ -7,7 +7,9 @@ const errors = [];
 const consoleErrors = [];
 
 try {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const page = await browser.newPage({
+    viewport: { width: 1280, height: 800 },
+  });
   page.setDefaultTimeout(18000);
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("console", (message) => {
@@ -25,12 +27,22 @@ try {
   await page.goto(url);
   await page.locator(".bench canvas").waitFor();
 
-  const click = (name) => page.getByRole("button", { name, exact: true }).click();
+  const click = (name) =>
+    page.getByRole("button", { name, exact: true }).click();
 
   // 1. Desktop 1280x800 Inspector warning text is not clipped vertically.
-  const panelBox = await page.locator("aside.right .panel").first().boundingBox();
-  const warnBox = await page.locator("aside.right .panel .warn").first().boundingBox();
-  assert.ok(panelBox && warnBox, "Inspector panel and warning should be visible");
+  const panelBox = await page
+    .locator("aside.right .panel")
+    .first()
+    .boundingBox();
+  const warnBox = await page
+    .locator("aside.right .panel .warn")
+    .first()
+    .boundingBox();
+  assert.ok(
+    panelBox && warnBox,
+    "Inspector panel and warning should be visible",
+  );
   assert.ok(
     warnBox.y + warnBox.height <= panelBox.y + panelBox.height + 1,
     `Inspector warning clipped: warnBottom=${warnBox.y + warnBox.height}, panelBottom=${panelBox.y + panelBox.height}`,
@@ -39,7 +51,10 @@ try {
   // 2. Lab Tutor answers immediately even when window.LanguageModel hangs.
   await click("Lab tutor");
   await click("Mass and yield");
-  await page.getByText(/Local tutor · Alchemist Engine/).first().waitFor({ timeout: 2000 });
+  await page
+    .getByText(/Local tutor · Alchemist Engine/)
+    .first()
+    .waitFor({ timeout: 2000 });
   assert.equal(await page.getByText("Checking…").count(), 0);
 
   await page.getByLabel("Chemistry question").fill("Why did a solid form?");
@@ -51,14 +66,23 @@ try {
   // 3. ChemGraph OpenStax link styling, RDKit Local SMILES (CCO), and offline PubChem (caffeine).
   await click("ChemGraph");
   await page.locator(".graph summary").click();
-  const linkColor = await page.locator(".graph a").first().evaluate((el) => getComputedStyle(el).color);
-  assert.equal(linkColor, "rgb(112, 72, 236)", "ChemGraph reference link should use var(--purple)");
+  const linkColor = await page
+    .locator(".graph a")
+    .first()
+    .evaluate((el) => getComputedStyle(el).color);
+  assert.equal(
+    linkColor,
+    "rgb(112, 72, 236)",
+    "ChemGraph reference link should use var(--purple)",
+  );
 
   await click("Structure");
   await click("Local SMILES");
   await click("Analyse");
   await page.getByText(/46\.069 g\/mol/).waitFor();
-  await page.locator('.structuregrid img[alt="RDKit molecular structure"]').waitFor();
+  await page
+    .locator('.structuregrid img[alt="RDKit molecular structure"]')
+    .waitFor();
 
   await click("PubChem");
   await page.context().setOffline(true);
@@ -83,9 +107,13 @@ try {
   await click("Equipment");
   const catSelect = page.getByLabel("Equipment categories");
   await catSelect.selectOption("Analytical Instruments");
-  await page.getByRole("button", { name: /UV-Vis Spectrophotometer/i }).waitFor();
+  await page
+    .getByRole("button", { name: /UV-Vis Spectrophotometer/i })
+    .waitFor();
   await catSelect.selectOption("Safety & Storage");
-  await page.getByRole("button", { name: /Hazardous Waste Containers/i }).waitFor();
+  await page
+    .getByRole("button", { name: /Hazardous Waste Containers/i })
+    .waitFor();
   await catSelect.selectOption("Glassware & Apparatus");
   await page.getByRole("button", { name: /Büchner flask/i }).waitFor();
   await catSelect.selectOption("All");
@@ -101,7 +129,10 @@ try {
     "Sample vial",
   ]) {
     await equipSearch.fill(vesselName);
-    await page.getByRole("button", { name: new RegExp("^" + vesselName, "i") }).first().click();
+    await page
+      .getByRole("button", { name: new RegExp("^" + vesselName, "i") })
+      .first()
+      .click();
   }
   await equipSearch.fill("");
   await page.waitForTimeout(300);
@@ -120,36 +151,80 @@ try {
 
   // Verify Filter funnel transfers liquid filtrate from the selected vessel into another vessel.
   await equipSearch.fill("Filter funnel");
-  await page.getByRole("button", { name: /Filter Funnel/i }).first().click();
+  await page
+    .getByRole("button", { name: /Filter Funnel/i })
+    .first()
+    .click();
   await page.getByRole("button", { name: /^Filter into / }).click();
-  await page.getByText(/Filtered (20|25) mL/).first().waitFor();
+  await page
+    .getByText(/Filtered (20|25) mL/)
+    .first()
+    .waitFor();
   await equipSearch.fill("");
 
   // Verify live InstrumentModal readouts, SVG plots, MS polarity & NMR nucleus toggles, and exports.
   const instrumentChecks = [
-    { search: "UV-Vis", button: /UV-Vis Spectrophotometer/i, heading: "UV-Vis Spectrophotometer", expectPlot: true },
-    { search: "NMR Spectrometer", button: /NMR Spectrometer/i, heading: "NMR Spectrometer", expectPlot: true },
-    { search: "Mass Spectrometer", button: /Mass Spectrometer \(MS\)/i, heading: "Mass Spectrometer (MS)", expectPlot: true },
-    { search: "AAS / ICP-MS", button: /AAS \/ ICP-MS/i, heading: "AAS / ICP-MS", expectPlot: false },
-    { search: "Rotary Evaporator", button: /Rotary Evaporator \(Rotavap\)/i, heading: "Rotary Evaporator (Rotavap)", expectPlot: false },
-    { search: "Hazardous Waste", button: /Hazardous Waste Containers/i, heading: "Hazardous Waste Containers", expectPlot: false },
+    {
+      search: "UV-Vis",
+      button: /UV-Vis Spectrophotometer/i,
+      heading: "UV-Vis Spectrophotometer",
+      expectPlot: true,
+    },
+    {
+      search: "NMR Spectrometer",
+      button: /NMR Spectrometer/i,
+      heading: "NMR Spectrometer",
+      expectPlot: true,
+    },
+    {
+      search: "Mass Spectrometer",
+      button: /Mass Spectrometer \(MS\)/i,
+      heading: "Mass Spectrometer (MS)",
+      expectPlot: true,
+    },
+    {
+      search: "AAS / ICP-MS",
+      button: /AAS \/ ICP-MS/i,
+      heading: "AAS / ICP-MS",
+      expectPlot: false,
+    },
+    {
+      search: "Rotary Evaporator",
+      button: /Rotary Evaporator \(Rotavap\)/i,
+      heading: "Rotary Evaporator (Rotavap)",
+      expectPlot: false,
+    },
+    {
+      search: "Hazardous Waste",
+      button: /Hazardous Waste Containers/i,
+      heading: "Hazardous Waste Containers",
+      expectPlot: false,
+    },
   ];
   for (const check of instrumentChecks) {
     await equipSearch.fill(check.search);
     await page.getByRole("button", { name: check.button }).first().click();
     await page.getByRole("heading", { name: check.heading }).waitFor();
     await page.locator(".instrument-metrics strong").first().waitFor();
-    await page.getByRole("button", { name: "Export CSV", exact: true }).waitFor();
-    await page.getByRole("button", { name: "Export JSON", exact: true }).waitFor();
+    await page
+      .getByRole("button", { name: "Export CSV", exact: true })
+      .waitFor();
+    await page
+      .getByRole("button", { name: "Export JSON", exact: true })
+      .waitFor();
     if (check.expectPlot) {
       await page.locator(".instrument-plot svg").waitFor();
     }
     if (check.heading === "NMR Spectrometer") {
-      await page.getByRole("button", { name: "¹³C NMR (100 MHz)", exact: true }).click();
+      await page
+        .getByRole("button", { name: "¹³C NMR (100 MHz)", exact: true })
+        .click();
       await page.getByText(/¹³C \(100 MHz\)/).waitFor();
     }
     if (check.heading === "Mass Spectrometer (MS)") {
-      await page.getByRole("button", { name: "ESI− (anions)", exact: true }).click();
+      await page
+        .getByRole("button", { name: "ESI− (anions)", exact: true })
+        .click();
       await page.getByText(/LC-MS \(ESI-\)/).waitFor();
     }
     await click("Close");
@@ -157,21 +232,53 @@ try {
 
   // Verify Kinetics & Rate Simulator opens, renders multi-series plot, contrasts Run clock button, and toggles catalyst.
   await equipSearch.fill("Kinetics");
-  await page.getByRole("button", { name: /Kinetics & Rate Simulator/i }).first().click();
-  await page.getByRole("heading", { name: "Kinetics & Rate Simulator" }).waitFor();
+  await page
+    .getByRole("button", { name: /Kinetics & Rate Simulator/i })
+    .first()
+    .click();
+  await page
+    .getByRole("heading", { name: "Kinetics & Rate Simulator" })
+    .waitFor();
   await page.locator(".instrument-plot svg polyline").first().waitFor();
-  const runBg = await page.getByRole("button", { name: "Run clock", exact: true }).evaluate((el) => getComputedStyle(el).backgroundColor);
-  assert.equal(runBg, "rgb(112, 72, 236)", `Run clock primary button should stay purple, got ${runBg}`);
-  const kBefore = await page.locator(".instrument-metrics strong").first().innerText();
+  const runBg = await page
+    .getByRole("button", { name: "Run clock", exact: true })
+    .evaluate((el) => getComputedStyle(el).backgroundColor);
+  assert.equal(
+    runBg,
+    "rgb(112, 72, 236)",
+    `Run clock primary button should stay purple, got ${runBg}`,
+  );
+  const kBefore = await page
+    .locator(".instrument-metrics strong")
+    .first()
+    .innerText();
   await page.getByLabel(/Catalyst/).check();
-  const kAfter = await page.locator(".instrument-metrics strong").first().innerText();
-  assert.notEqual(kBefore, kAfter, "Expected catalyst toggle to change rate constant k(T)");
+  const kAfter = await page
+    .locator(".instrument-metrics strong")
+    .first()
+    .innerText();
+  assert.notEqual(
+    kBefore,
+    kAfter,
+    "Expected catalyst toggle to change rate constant k(T)",
+  );
+  const timedToggle = page.getByLabel(/Real-time bench kinetics/i);
+  await timedToggle.waitFor();
+  await timedToggle.check();
+  assert.equal(await timedToggle.isChecked(), true);
+  await timedToggle.uncheck();
+  await page.getByRole("button", { name: /^Apply to /i }).waitFor();
   await click("Close");
 
   // Verify Schlenk Line purge persists N₂ atmosphere badge in Inspector.
   await equipSearch.fill("Schlenk Line");
-  await page.getByRole("button", { name: /Schlenk Line/i }).first().click();
-  await page.getByRole("button", { name: "Purge with N₂", exact: true }).click();
+  await page
+    .getByRole("button", { name: /Schlenk Line/i })
+    .first()
+    .click();
+  await page
+    .getByRole("button", { name: "Purge with N₂", exact: true })
+    .click();
   await page.getByText("N₂ atmosphere").waitFor();
   await equipSearch.fill("");
 
@@ -179,18 +286,28 @@ try {
   await click("Chemicals");
   await searchInput.fill("Ethanol");
   const topEthanol = await page.locator(".list button").first().innerText();
-  assert.match(topEthanol, /Ethanol/i, `Expected Ethanol first, got: ${topEthanol}`);
+  assert.match(
+    topEthanol,
+    /Ethanol/i,
+    `Expected Ethanol first, got: ${topEthanol}`,
+  );
   await searchInput.fill("");
 
   // Verify Autograded Unknown Acid Titration launch, shareable URL, mystery masking, and grading.
   await click("Challenges");
-  await page.getByRole("heading", { name: "Autograded Unknown Labs" }).waitFor();
-  await page.getByRole("button", { name: "Unknown Acid Titration", exact: true }).click();
+  await page
+    .getByRole("heading", { name: "Autograded Unknown Labs" })
+    .waitFor();
+  await page
+    .getByRole("button", { name: "Unknown Acid Titration", exact: true })
+    .click();
   await page.locator(".share-url code").waitFor();
   const shareText = await page.locator(".share-url code").innerText();
   assert.match(shareText, /\?unknown=titration&seed=\d+/);
   await page.getByLabel("Submitted molarity (mol/L)").fill("0.999");
-  await page.getByRole("button", { name: "Submit answer", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Submit answer", exact: true })
+    .click();
   await page.locator(".grade-fail").waitFor();
   await click("Close");
   await page.getByText("Mystery unknown").waitFor();
@@ -199,18 +316,26 @@ try {
   // Verify Unknown Organic ID (seed 999 = Caffeine) does not leak via Molecular view, Rotavap, or XRD.
   await click("Challenges");
   await page.getByLabel("Optional seed").fill("999");
-  await page.getByRole("button", { name: "Unknown Organic ID", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Unknown Organic ID", exact: true })
+    .click();
   await click("Close");
   await page.getByRole("button", { name: /Molecular view/i }).click();
   const molTxt = await page.locator("dialog[open]").innerText();
-  assert.ok(!/Caffeine|C₈H₁₀N₄O₂/i.test(molTxt), `Molecular view leaked mystery: ${molTxt}`);
+  assert.ok(
+    !/Caffeine|C₈H₁₀N₄O₂/i.test(molTxt),
+    `Molecular view leaked mystery: ${molTxt}`,
+  );
   await click("Close");
   await click("Equipment");
   for (const tool of ["Rotary Evaporator", "X-Ray Diffractometer"]) {
     await equipSearch.fill(tool);
     await page.locator(".list button").first().click();
     const txt = await page.locator("dialog[open]").innerText();
-    assert.ok(!/Caffeine|C₈H₁₀N₄O₂/i.test(txt), `${tool} leaked mystery: ${txt}`);
+    assert.ok(
+      !/Caffeine|C₈H₁₀N₄O₂/i.test(txt),
+      `${tool} leaked mystery: ${txt}`,
+    );
     await click("Close");
   }
   await equipSearch.fill("");
@@ -224,26 +349,34 @@ try {
 
   // Verify Notebook export buttons.
   await click("Notebook");
-  await page.getByRole("button", { name: "Export JSON", exact: true }).waitFor();
+  await page
+    .getByRole("button", { name: "Export JSON", exact: true })
+    .waitFor();
   await page.getByRole("button", { name: "Export CSV", exact: true }).waitFor();
   await click("Close");
 
   // 5. Mobile header touch targets at 390x844 and zero overflow at 360x800.
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForTimeout(300);
-  const headerHeights = await page.locator("header button").evaluateAll((buttons) =>
-    buttons
-      .filter((button) => {
-        const style = getComputedStyle(button);
-        return style.display !== "none" && style.visibility !== "hidden";
-      })
-      .map((button) => ({
-        title: button.getAttribute("title") || button.getAttribute("aria-label"),
-        height: button.getBoundingClientRect().height,
-        width: button.getBoundingClientRect().width,
-      })),
+  const headerHeights = await page
+    .locator("header button")
+    .evaluateAll((buttons) =>
+      buttons
+        .filter((button) => {
+          const style = getComputedStyle(button);
+          return style.display !== "none" && style.visibility !== "hidden";
+        })
+        .map((button) => ({
+          title:
+            button.getAttribute("title") || button.getAttribute("aria-label"),
+          height: button.getBoundingClientRect().height,
+          width: button.getBoundingClientRect().width,
+        })),
+    );
+  assert.ok(
+    headerHeights.length >= 6,
+    "Expected visible mobile header buttons",
   );
-  assert.ok(headerHeights.length >= 6, "Expected visible mobile header buttons");
   for (const item of headerHeights) {
     assert.ok(
       item.height >= 42,
@@ -258,9 +391,30 @@ try {
   );
   assert.ok(overflow360, "Mobile 360x800 viewport has horizontal overflow");
 
+  // 6. Verify ?fallback2d=1 interactive 2D SVG compatibility mode.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(`${url}/?fallback2d=1`);
+  await page.locator(".bench-2d").waitFor();
+  await page.getByText("2D compatibility mode (WebGL 2 unavailable)").waitFor();
+  await page.locator(".bench-2d-vessel").nth(1).click();
+  const flaskSelected = await page
+    .locator(".bench-2d-vessel")
+    .nth(1)
+    .evaluate((el) => el.classList.contains("selected"));
+  assert.equal(flaskSelected, true, "Clicking 2D vessel should select it");
+  await click("Notebook");
+  await page.getByRole("heading", { name: "Notebook" }).waitFor();
+  await click("Close");
+
   assert.deepEqual(errors, [], `Page errors: ${errors.join("; ")}`);
-  assert.deepEqual(consoleErrors, [], `Console errors: ${consoleErrors.join("; ")}`);
-  console.log("UX regression checks passed (Inspector, Tutor hang, RDKit, PubChem, dataset chemicals, mobile targets).");
+  assert.deepEqual(
+    consoleErrors,
+    [],
+    `Console errors: ${consoleErrors.join("; ")}`,
+  );
+  console.log(
+    "UX regression checks passed (Inspector, Tutor hang, RDKit, PubChem, dataset chemicals, kinetics, fallback2d, mobile targets).",
+  );
 } finally {
   await browser.close();
 }

@@ -37,7 +37,9 @@ const SAMPLE_RATE = 24000;
 
 // Short resonant sweeps model water droplets, glass taps and gas bubbles.
 export function synth(effectCue: Cue) {
-  const samples = new Float32Array(Math.round(effectCue.duration * SAMPLE_RATE));
+  const samples = new Float32Array(
+    Math.round(effectCue.duration * SAMPLE_RATE),
+  );
 
   function ping(
     startTime: number,
@@ -59,7 +61,10 @@ export function synth(effectCue: Cue) {
         Math.min(1, elapsed * 500) *
         Math.exp(-6 * progress) *
         Math.sin(
-          2 * Math.PI * elapsed * (startHz + (endHz - startHz) * progress * 0.5),
+          2 *
+            Math.PI *
+            elapsed *
+            (startHz + (endHz - startHz) * progress * 0.5),
         );
     }
   }
@@ -120,12 +125,7 @@ export function synth(effectCue: Cue) {
   }
 
   if (effectCue.gas) {
-    wash(
-      0.29,
-      2.24,
-      0.85,
-      0.055 + 0.05 * Math.min(1, effectCue.gasAmount / 3),
-    );
+    wash(0.29, 2.24, 0.85, 0.055 + 0.05 * Math.min(1, effectCue.gasAmount / 3));
     for (let i = 0; i < 90; i++) {
       const time = 0.32 + Math.random() * 2;
       const hz = 510 + Math.random() * 1400;

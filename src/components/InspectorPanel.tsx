@@ -20,6 +20,7 @@ import {
 import { AlchemistEngine } from "../engine.ts";
 import { records } from "../graph.ts";
 import { fmt, isBiphasic, nameOf, type Vessel } from "../chemistry.ts";
+import { hasBenchKineticsReactants } from "../kinetics.ts";
 import type { Lab } from "../data.ts";
 import { Calculation } from "./Explorer.tsx";
 
@@ -27,15 +28,26 @@ export function VesselStats({
   vessel,
   phValue,
   sampleTint,
+  kineticsMode,
+  onAdvanceKinetics,
   onOpenGraph,
 }: {
   vessel: Vessel;
   phValue: number | null;
   sampleTint: string;
+  kineticsMode?: "instant" | "timed";
+  onAdvanceKinetics?: (dtSec: number) => void;
   onOpenGraph: (id: string) => void;
 }) {
   const entries = Object.entries(vessel.q);
   const biphasic = isBiphasic(vessel);
+  const showKineticsBadge =
+    kineticsMode === "timed" || (vessel.elapsedSec || 0) > 0;
+  const canStepKinetics =
+    Boolean(onAdvanceKinetics) &&
+    !vessel.frozen &&
+    vessel.ml > 0 &&
+    hasBenchKineticsReactants(vessel).length > 0;
   return (
     <>
       <div className="stats">
@@ -54,14 +66,31 @@ export function VesselStats({
           </strong>
         </div>
       </div>
-      {(vessel.atmosphere !== "air" || biphasic || vessel.mystery) && (
+      {(vessel.atmosphere !== "air" ||
+        biphasic ||
+        vessel.mystery ||
+        showKineticsBadge) && (
         <div className="badge-meta">
           {vessel.mystery && <span>Mystery unknown</span>}
           {vessel.atmosphere !== "air" && (
             <span>{vessel.atmosphere === "N2" ? "N₂" : "Ar"} atmosphere</span>
           )}
           {biphasic && <span>Biphasic aq/org</span>}
+          {showKineticsBadge && (
+            <span>
+              Timed kinetics · t = {Math.round(vessel.elapsedSec || 0)}s
+            </span>
+          )}
         </div>
+      )}
+      {canStepKinetics && (
+        <button
+          type="button"
+          className="line"
+          onClick={() => onAdvanceKinetics?.(30)}
+        >
+          Advance reaction clock <small>+30 s</small>
+        </button>
       )}
       <div className="between">
         <b>pH level</b>
@@ -179,6 +208,7 @@ export function InspectorPanel({
   onOpenGraph,
   onOpenMolecularView,
   onOpenNotebook,
+  onAdvanceKinetics,
 }: {
   lab: Lab;
   selectedVessel: Vessel;
@@ -190,6 +220,7 @@ export function InspectorPanel({
   onOpenGraph: (id: string) => void;
   onOpenMolecularView: () => void;
   onOpenNotebook: () => void;
+  onAdvanceKinetics?: (dtSec: number) => void;
 }) {
   const showResults =
     selectedVessel.events.length > 0 ||
@@ -258,6 +289,8 @@ export function InspectorPanel({
           vessel={selectedVessel}
           phValue={phValue}
           sampleTint={sampleTint}
+          kineticsMode={lab.kineticsMode}
+          onAdvanceKinetics={onAdvanceKinetics}
           onOpenGraph={onOpenGraph}
         />
         <button className="molecule" onClick={onOpenMolecularView}>

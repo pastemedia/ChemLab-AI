@@ -9,7 +9,7 @@ import {
   stockForm,
   stockIds,
 } from "./graph.ts";
-import { AlchemistEngine, type Step } from "./engine.ts";
+import { AlchemistEngine, type EvaluateOptions, type Step } from "./engine.ts";
 import { VESSEL_CAPACITIES } from "./equipment.ts";
 
 export { library, nameOf, PURE_LIQUID_PROPS, species, stockForm };
@@ -54,16 +54,25 @@ export function pureLiquidVolumeMl(
   return vol;
 }
 
-export function effectiveWaterMl(currentVessel: { ml: number; q: Record<string, number> }) {
+export function effectiveWaterMl(currentVessel: {
+  ml: number;
+  q: Record<string, number>;
+}) {
   const water = currentVessel.ml - pureLiquidVolumeMl(currentVessel.q);
   return water > 1e-9 ? water : 0;
 }
 
-export function immiscibleOrganicMl(currentVessel: { ml: number; q: Record<string, number> }) {
+export function immiscibleOrganicMl(currentVessel: {
+  ml: number;
+  q: Record<string, number>;
+}) {
   return pureLiquidVolumeMl(currentVessel.q, (prop) => !prop.miscible);
 }
 
-export function isBiphasic(currentVessel: { ml: number; q: Record<string, number> }) {
+export function isBiphasic(currentVessel: {
+  ml: number;
+  q: Record<string, number>;
+}) {
   return (
     effectiveWaterMl(currentVessel) > 0.01 &&
     immiscibleOrganicMl(currentVessel) > 0.01
@@ -107,6 +116,7 @@ export function vessel(type: string, id: number, x: number, z: number) {
     mystery: false,
     last: "Ready for a reagent",
     gas: 0,
+    elapsedSec: 0,
     warning: "",
   };
 }
@@ -210,11 +220,17 @@ export function sediment(currentVessel: Vessel) {
 }
 
 // Amounts in mmol. Solvent volume is additive. Gases leave open vessels.
-export function react(currentVessel: Vessel) {
-  Object.assign(currentVessel, AlchemistEngine.evaluate(currentVessel));
+export function react(currentVessel: Vessel, options?: EvaluateOptions) {
+  Object.assign(
+    currentVessel,
+    AlchemistEngine.evaluate(currentVessel, options),
+  );
 }
 
-function freezingPointC(currentVessel: { ml: number; q: Record<string, number> }) {
+function freezingPointC(currentVessel: {
+  ml: number;
+  q: Record<string, number>;
+}) {
   const waterMl = effectiveWaterMl(currentVessel);
   if (waterMl <= 1e-9) return -Infinity;
   let dissolvedMmol = 0;
@@ -238,9 +254,14 @@ export function bath(
   currentVessel: Vessel,
   targetTemp: number,
   pressurized = false,
+  options?: EvaluateOptions,
 ) {
   const maxTemp = pressurized ? 150 : 100;
-  if (!Number.isFinite(targetTemp) || targetTemp < -20 || targetTemp > maxTemp) {
+  if (
+    !Number.isFinite(targetTemp) ||
+    targetTemp < -20 ||
+    targetTemp > maxTemp
+  ) {
     throw Error("Outside bath range");
   }
   const waterMl = effectiveWaterMl(currentVessel);
@@ -248,7 +269,7 @@ export function bath(
   const wasFrozen = currentVessel.frozen;
   currentVessel.temp = targetTemp;
   currentVessel.frozen = waterMl > 0 && targetTemp < fp;
-  react(currentVessel);
+  react(currentVessel, options);
   if (wasFrozen !== currentVessel.frozen) {
     currentVessel.last = currentVessel.frozen ? "Freezing" : "Melting";
     currentVessel.events = [
@@ -267,6 +288,7 @@ function mix(
   volumeMl: number,
   incomingTemp: number,
   incomingQuantities: Record<string, number>,
+  options?: EvaluateOptions,
 ) {
   if (target.frozen) throw Error("Melt the ice before adding a reagent.");
   if (
@@ -285,7 +307,7 @@ function mix(
   for (const id in incomingQuantities) {
     target.q[id] = (target.q[id] || 0) + incomingQuantities[id];
   }
-  react(target);
+  react(target, options);
 }
 
 // Stock dissociation ratios are constant for the lifetime of the graph.
@@ -299,7 +321,8 @@ const stockUnits = stockIds.map((id) => {
         const partSpecies = G.get(partId);
         const uniqueElement = Object.keys(partSpecies.counts).find(
           (element) =>
-            parts.filter((otherId) => G.get(otherId).counts[element]).length === 1,
+            parts.filter((otherId) => G.get(otherId).counts[element]).length ===
+            1,
         )!;
         return Array(
           stock.counts[uniqueElement] / partSpecies.counts[uniqueElement],
@@ -314,6 +337,7 @@ export function add(
   target: Vessel,
   reagentIndex: number,
   quantity: number,
+  options?: EvaluateOptions,
 ) {
   if (!Number.isFinite(quantity) || !(quantity > 0)) {
     throw Error("Choose a positive quantity");
@@ -343,10 +367,15 @@ export function add(
   for (const id of units) {
     incoming[id] = (incoming[id] || 0) + quantity * multiplier;
   }
-  mix(target, isAmountUnit ? 0 : quantity, 22, incoming);
+  mix(target, isAmountUnit ? 0 : quantity, 22, incoming, options);
 }
 
-export function transfer(source: Vessel, target: Vessel, volumeMl: number) {
+export function transfer(
+  source: Vessel,
+  target: Vessel,
+  volumeMl: number,
+  options?: EvaluateOptions,
+) {
   if (source.frozen) throw Error("Melt the ice before pouring.");
   if (
     !Number.isFinite(volumeMl) ||
@@ -363,7 +392,7 @@ export function transfer(source: Vessel, target: Vessel, volumeMl: number) {
     if (!isSolidPhase(id)) incoming[id] = source.q[id] * fraction;
   }
 
-  mix(target, volumeMl, source.temp, incoming);
+  mix(target, volumeMl, source.temp, incoming, options);
 
   for (const id in incoming) {
     source.q[id] -= incoming[id];
@@ -373,7 +402,7 @@ export function transfer(source: Vessel, target: Vessel, volumeMl: number) {
 
   // A saturated source may still have undissolved crystals after decanting.
   if (source.ml && source.q.salt_s) {
-    react(source);
+    react(source, options);
     if (source.steps.length) return;
   }
   if (!source.ml && !Object.keys(source.q).length) source.warning = "";
@@ -385,7 +414,11 @@ export function transfer(source: Vessel, target: Vessel, volumeMl: number) {
   source.gas = 0;
 }
 
-export function evaporate(target: Vessel, removeMl: number) {
+export function evaporate(
+  target: Vessel,
+  removeMl: number,
+  options?: EvaluateOptions,
+) {
   if (target.frozen) throw Error("Melt the ice before evaporating.");
   if (
     !Number.isFinite(removeMl) ||
@@ -437,7 +470,7 @@ export function evaporate(target: Vessel, removeMl: number) {
   }
 
   if (target.ml > 0 && effectiveWaterMl(target) > 0) {
-    react(target);
+    react(target, options);
     if (!target.steps.length) {
       target.last = removedVolatiles.length
         ? `Evaporated ${removedVolatiles.join(", ")} & solvent`
@@ -492,7 +525,9 @@ export function extractPhase(
   if (source.frozen) throw Error("Melt the ice before separating phases.");
   if (source === target) throw Error("Choose a different destination vessel.");
   if (!isBiphasic(source)) {
-    throw Error("Mixture is not biphasic (requires water and an immiscible solvent).");
+    throw Error(
+      "Mixture is not biphasic (requires water and an immiscible solvent).",
+    );
   }
 
   const waterMl = effectiveWaterMl(source);

@@ -3,6 +3,7 @@ import { Download, NotebookPen, Pause, Play, RotateCcw } from "lucide-react";
 import type { Vessel } from "../chemistry.ts";
 import {
   detectKineticsReaction,
+  getVesselKineticsInitials,
   KINETICS_REACTIONS,
   simulateKinetics,
 } from "../kinetics.ts";
@@ -22,9 +23,19 @@ const fmtRate = (v: number) =>
 
 export function KineticsModal({
   selectedVessel,
+  kineticsMode,
+  onToggleKineticsMode,
+  onApplyToVessel,
   onRecord,
 }: {
   selectedVessel: Vessel;
+  kineticsMode?: "instant" | "timed";
+  onToggleKineticsMode?: (nextMode: "instant" | "timed") => void;
+  onApplyToVessel?: (options: {
+    durationSec: number;
+    catalyzed: boolean;
+    microwave: boolean;
+  }) => void;
   onRecord: (summary: string) => void;
 }) {
   const [reactionId, setReactionId] = useState(() =>
@@ -38,6 +49,11 @@ export function KineticsModal({
   const [playing, setPlaying] = useState(false);
   const [progress, setProgress] = useState(1);
 
+  const vesselInitials = useMemo(
+    () => getVesselKineticsInitials(selectedVessel, reactionId),
+    [selectedVessel, reactionId],
+  );
+
   const sim = useMemo(
     () =>
       simulateKinetics({
@@ -45,8 +61,10 @@ export function KineticsModal({
         tempC,
         catalyzed,
         microwave,
+        a0: vesselInitials.hasReactants ? vesselInitials.a0 : undefined,
+        b0: vesselInitials.hasReactants ? vesselInitials.b0 : undefined,
       }),
-    [reactionId, tempC, catalyzed, microwave],
+    [reactionId, tempC, catalyzed, microwave, vesselInitials],
   );
 
   useEffect(() => {
@@ -106,8 +124,11 @@ export function KineticsModal({
   return (
     <section className="instrument">
       <p>
-        {sim.rxn.equation} · Order {sim.rxn.order} · Eₐ = {sim.eaEffKj.toFixed(1)}{" "}
-        kJ/mol
+        {sim.rxn.equation} · Order {sim.rxn.order} · Eₐ ={" "}
+        {sim.eaEffKj.toFixed(1)} kJ/mol
+        {vesselInitials.hasReactants && (
+          <> · Synced with {selectedVessel.label}</>
+        )}
       </p>
 
       <div className="kinetics-controls">
@@ -156,6 +177,18 @@ export function KineticsModal({
           />
           Microwave assist
         </label>
+        {onToggleKineticsMode && (
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={kineticsMode === "timed"}
+              onChange={(event) =>
+                onToggleKineticsMode(event.target.checked ? "timed" : "instant")
+              }
+            />
+            Real-time bench kinetics
+          </label>
+        )}
       </div>
 
       <div className="instrument-metrics">
@@ -248,7 +281,9 @@ export function KineticsModal({
                 fill="none"
                 stroke={s.color}
                 strokeWidth="2.2"
-                strokeDasharray={sim.series.length === 3 && index === 1 ? "6 4" : undefined}
+                strokeDasharray={
+                  sim.series.length === 3 && index === 1 ? "6 4" : undefined
+                }
                 points={pts}
               />
             );
@@ -320,6 +355,20 @@ export function KineticsModal({
           <RotateCcw />
           Reset t=0
         </button>
+        {onApplyToVessel && (
+          <button
+            type="button"
+            onClick={() =>
+              onApplyToVessel({
+                durationSec: sim.durationSec,
+                catalyzed,
+                microwave,
+              })
+            }
+          >
+            Apply to {selectedVessel.label}
+          </button>
+        )}
         <button
           type="button"
           onClick={() =>

@@ -44,7 +44,9 @@ export const NMR_SPECTRA: Record<string, NMRCompoundSpectrum> = {
     ],
   },
   "ref:C6H6": {
-    h1: [{ shift: 7.36, mult: "s", protons: 6, assignment: "Ar-H (symmetric)" }],
+    h1: [
+      { shift: 7.36, mult: "s", protons: 6, assignment: "Ar-H (symmetric)" },
+    ],
     c13: [{ shift: 128.4, assignment: "Ar-C (symmetric)" }],
   },
   HAc: {
@@ -132,7 +134,14 @@ export const NMR_SPECTRA: Record<string, NMRCompoundSpectrum> = {
     ],
   },
   "ref:C4H6O3": {
-    h1: [{ shift: 2.22, mult: "s", protons: 6, assignment: "2 × -CH₃ (anhydride)" }],
+    h1: [
+      {
+        shift: 2.22,
+        mult: "s",
+        protons: 6,
+        assignment: "2 × -CH₃ (anhydride)",
+      },
+    ],
     c13: [
       { shift: 166.4, assignment: "2 × C=O" },
       { shift: 22.1, assignment: "2 × -CH₃" },
@@ -141,9 +150,27 @@ export const NMR_SPECTRA: Record<string, NMRCompoundSpectrum> = {
   "ref:C7H6O2": {
     h1: [
       { shift: 11.8, mult: "s", protons: 1, assignment: "-COOH" },
-      { shift: 8.12, mult: "d", jHz: 7.4, protons: 2, assignment: "Ar-H (ortho)" },
-      { shift: 7.61, mult: "t", jHz: 7.4, protons: 1, assignment: "Ar-H (para)" },
-      { shift: 7.47, mult: "t", jHz: 7.6, protons: 2, assignment: "Ar-H (meta)" },
+      {
+        shift: 8.12,
+        mult: "d",
+        jHz: 7.4,
+        protons: 2,
+        assignment: "Ar-H (ortho)",
+      },
+      {
+        shift: 7.61,
+        mult: "t",
+        jHz: 7.4,
+        protons: 1,
+        assignment: "Ar-H (para)",
+      },
+      {
+        shift: 7.47,
+        mult: "t",
+        jHz: 7.6,
+        protons: 2,
+        assignment: "Ar-H (meta)",
+      },
     ],
     c13: [
       { shift: 172.4, assignment: "-COOH" },
@@ -155,7 +182,13 @@ export const NMR_SPECTRA: Record<string, NMRCompoundSpectrum> = {
   },
   Benzoate: {
     h1: [
-      { shift: 7.87, mult: "d", jHz: 7.4, protons: 2, assignment: "Ar-H (ortho)" },
+      {
+        shift: 7.87,
+        mult: "d",
+        jHz: 7.4,
+        protons: 2,
+        assignment: "Ar-H (ortho)",
+      },
       { shift: 7.45, mult: "m", protons: 3, assignment: "Ar-H (meta/para)" },
     ],
     c13: [
@@ -222,8 +255,20 @@ export const NMR_SPECTRA: Record<string, NMRCompoundSpectrum> = {
   },
   "ref:C6H12O6": {
     h1: [
-      { shift: 5.22, mult: "d", jHz: 3.7, protons: 1, assignment: "Anomeric H1 (α)" },
-      { shift: 4.64, mult: "d", jHz: 7.9, protons: 1, assignment: "Anomeric H1 (β)" },
+      {
+        shift: 5.22,
+        mult: "d",
+        jHz: 3.7,
+        protons: 1,
+        assignment: "Anomeric H1 (α)",
+      },
+      {
+        shift: 4.64,
+        mult: "d",
+        jHz: 7.9,
+        protons: 1,
+        assignment: "Anomeric H1 (β)",
+      },
       { shift: 3.72, mult: "m", protons: 6, assignment: "Sugar CH/CH₂-O" },
     ],
     c13: [
@@ -249,7 +294,15 @@ export const NMR_SPECTRA: Record<string, NMRCompoundSpectrum> = {
     ],
   },
   "ref:C6H8O7": {
-    h1: [{ shift: 2.86, mult: "q", jHz: 15.6, protons: 4, assignment: "2 × -CH₂- (AB)" }],
+    h1: [
+      {
+        shift: 2.86,
+        mult: "q",
+        jHz: 15.6,
+        protons: 4,
+        assignment: "2 × -CH₂- (AB)",
+      },
+    ],
     c13: [
       { shift: 177.2, assignment: "COOH (terminal)" },
       { shift: 173.9, assignment: "COOH (central)" },
@@ -396,7 +449,9 @@ export function simulateNmrSpectrum(
     });
   }
 
-  rows.sort((a, b) => parseFloat(b.value.slice(2)) - parseFloat(a.value.slice(2)));
+  rows.sort(
+    (a, b) => parseFloat(b.value.slice(2)) - parseFloat(a.value.slice(2)),
+  );
 
   const points: { x: number; y: number }[] = [];
   let maxY = 1;

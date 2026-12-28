@@ -1,4 +1,4 @@
-import { equilibrate, redox } from "./equilibrium.ts";
+import { equilibrate, redox, solveCoupledEquilibrium } from "./equilibrium.ts";
 import {
   ChemGraph as G,
   nameOf,
@@ -107,7 +107,8 @@ function molecularExample(
       [product, spectatorSalt],
     );
     const terms = [firstStock, secondStock, product, spectatorSalt].map(
-      (id, index) => (coeffs[index] === 1 ? "" : coeffs[index]) + G.get(id).formula,
+      (id, index) =>
+        (coeffs[index] === 1 ? "" : coeffs[index]) + G.get(id).formula,
     );
     return terms[0] + " + " + terms[1] + " → " + terms[2] + " + " + terms[3];
   } catch {
@@ -183,12 +184,16 @@ function computeWaterMl(quantities: Mixture["q"], totalMl: number) {
   return w > 1e-9 ? w : 0;
 }
 
-function evaluate(mixture: Mixture) {
+export type EvaluateOptions = { deferSlowKinetics?: boolean };
+
+function evaluate(mixture: Mixture, options?: EvaluateOptions) {
   if (
     !Number.isFinite(mixture.ml) ||
     mixture.ml < 0 ||
     !Number.isFinite(mixture.temp) ||
-    Object.values(mixture.q).some((amount) => !Number.isFinite(amount) || amount < 0)
+    Object.values(mixture.q).some(
+      (amount) => !Number.isFinite(amount) || amount < 0,
+    )
   ) {
     throw Error("Invalid mixture");
   }
@@ -215,14 +220,17 @@ function evaluate(mixture: Mixture) {
     heatPerMol = 0,
     allowNonAqueous = false,
   ) {
-    if ((!allowNonAqueous && !waterMl) || !volumeMl || !left.every(isPresent)) return false;
+    if ((!allowNonAqueous && !waterMl) || !volumeMl || !left.every(isPresent))
+      return false;
 
     const coeffs = getCoefficients(left, right);
     const molecular =
       kind === "Precipitation" || (kind === "Neutralisation" && left[0] === "H")
         ? molecularExample(quantities, left, right[0])
         : undefined;
-    const availableRatios = left.map((id, index) => quantities[id] / coeffs[index]);
+    const availableRatios = left.map(
+      (id, index) => quantities[id] / coeffs[index],
+    );
     const extent = Math.min(maxExtent, ...availableRatios);
     if (!(extent > 1e-12)) return false;
 
@@ -312,326 +320,365 @@ function evaluate(mixture: Mixture) {
   for (let pass = 0; volumeMl && pass < 8; pass++) {
     const stepsBefore = steps.length;
     if (waterMl) {
-    applyStep(
-      "Neutralisation",
-      ["H", "OH"],
-      ["H2O"],
-      "Hydrogen and hydroxide ions form water.",
-      Infinity,
-      G.water.neutralisation,
-    );
-    applyStep(
-      "Neutralisation",
-      ["HAc", "OH"],
-      ["Ac", "H2O"],
-      "Acetic acid donates a proton to hydroxide.",
-      Infinity,
-      56.1,
-    );
-    applyStep(
-      "Proton transfer",
-      ["ref:NH3", "H"],
-      ["NH4"],
-      "Ammonia accepts a proton to form ammonium.",
-      Infinity,
-      52.2,
-    );
-    applyStep(
-      "Proton transfer",
-      ["NH4", "OH"],
-      ["ref:NH3", "H2O"],
-      "Hydroxide deprotonates ammonium to ammonia and water.",
-      Infinity,
-      3.6,
-    );
-    applyStep("Proton transfer", ["H", "Ac"], ["HAc"], "Acetate accepts a proton.");
-    applyStep(
-      "Proton transfer",
-      ["H", "CO3"],
-      ["HCO3"],
-      "Carbonate accepts a proton.",
-    );
-    applyStep(
-      "Gas evolution",
-      ["H", "HCO3"],
-      ["H2O", "CO2"],
-      "Carbonic acid decomposes and carbon dioxide escapes.",
-    );
-    applyStep(
-      "Proton transfer",
-      ["HAc", "CO3"],
-      ["Ac", "HCO3"],
-      "Carbonate accepts a proton from acetic acid.",
-    );
-    applyStep(
-      "Gas evolution",
-      ["HAc", "HCO3"],
-      ["Ac", "H2O", "CO2"],
-      "Carbon dioxide leaves the open vessel.",
-    );
-    applyStep(
-      "Proton transfer",
-      ["OH", "HCO3"],
-      ["CO3", "H2O"],
-      "Hydroxide removes a proton from bicarbonate.",
-    );
+      applyStep(
+        "Neutralisation",
+        ["H", "OH"],
+        ["H2O"],
+        "Hydrogen and hydroxide ions form water.",
+        Infinity,
+        G.water.neutralisation,
+      );
+      applyStep(
+        "Neutralisation",
+        ["HAc", "OH"],
+        ["Ac", "H2O"],
+        "Acetic acid donates a proton to hydroxide.",
+        Infinity,
+        56.1,
+      );
+      applyStep(
+        "Proton transfer",
+        ["ref:NH3", "H"],
+        ["NH4"],
+        "Ammonia accepts a proton to form ammonium.",
+        Infinity,
+        52.2,
+      );
+      applyStep(
+        "Proton transfer",
+        ["NH4", "OH"],
+        ["ref:NH3", "H2O"],
+        "Hydroxide deprotonates ammonium to ammonia and water.",
+        Infinity,
+        3.6,
+      );
+      applyStep(
+        "Proton transfer",
+        ["H", "Ac"],
+        ["HAc"],
+        "Acetate accepts a proton.",
+      );
+      applyStep(
+        "Proton transfer",
+        ["H", "CO3"],
+        ["HCO3"],
+        "Carbonate accepts a proton.",
+      );
+      applyStep(
+        "Gas evolution",
+        ["H", "HCO3"],
+        ["H2O", "CO2"],
+        "Carbonic acid decomposes and carbon dioxide escapes.",
+      );
+      applyStep(
+        "Proton transfer",
+        ["HAc", "CO3"],
+        ["Ac", "HCO3"],
+        "Carbonate accepts a proton from acetic acid.",
+      );
+      applyStep(
+        "Gas evolution",
+        ["HAc", "HCO3"],
+        ["Ac", "H2O", "CO2"],
+        "Carbon dioxide leaves the open vessel.",
+      );
+      applyStep(
+        "Proton transfer",
+        ["OH", "HCO3"],
+        ["CO3", "H2O"],
+        "Hydroxide removes a proton from bicarbonate.",
+      );
 
-    // Organic acid–base extraction workup (benzoic & salicylic acids).
-    applyStep(
-      "Neutralisation",
-      ["ref:C7H6O2", "OH"],
-      ["Benzoate", "H2O"],
-      "Hydroxide deprotonates benzoic acid into water-soluble benzoate.",
-      Infinity,
-      55,
-    );
-    applyStep(
-      "Proton transfer",
-      ["Benzoate", "H"],
-      ["ref:C7H6O2"],
-      "Acid re-protonates benzoate to neutral benzoic acid.",
-    );
-    applyStep(
-      "Neutralisation",
-      ["ref:C7H6O3", "OH"],
-      ["Salicylate", "H2O"],
-      "Hydroxide deprotonates salicylic acid into water-soluble salicylate.",
-      Infinity,
-      55,
-    );
-    applyStep(
-      "Proton transfer",
-      ["Salicylate", "H"],
-      ["ref:C7H6O3"],
-      "Acid re-protonates salicylate to neutral salicylic acid.",
-    );
+      // Organic acid–base extraction workup (benzoic & salicylic acids).
+      applyStep(
+        "Neutralisation",
+        ["ref:C7H6O2", "OH"],
+        ["Benzoate", "H2O"],
+        "Hydroxide deprotonates benzoic acid into water-soluble benzoate.",
+        Infinity,
+        55,
+      );
+      applyStep(
+        "Proton transfer",
+        ["Benzoate", "H"],
+        ["ref:C7H6O2"],
+        "Acid re-protonates benzoate to neutral benzoic acid.",
+      );
+      applyStep(
+        "Neutralisation",
+        ["ref:C7H6O3", "OH"],
+        ["Salicylate", "H2O"],
+        "Hydroxide deprotonates salicylic acid into water-soluble salicylate.",
+        Infinity,
+        55,
+      );
+      applyStep(
+        "Proton transfer",
+        ["Salicylate", "H"],
+        ["ref:C7H6O3"],
+        "Acid re-protonates salicylate to neutral salicylic acid.",
+      );
 
-    // Coordination complexes & amphoteric dissolution.
-    applyStep(
-      "Dissociation",
-      ["Cu(NH3)4", "H"],
-      ["Cu", "NH4"],
-      "Acid protonates the ammine ligands and dissociates the copper(II) complex.",
-    );
-    applyStep(
-      "Complexation",
-      ["Cu", "ref:NH3"],
-      ["Cu(NH3)4"],
-      "Ammonia coordinates copper(II) to form deep royal-blue tetraamminecopper(II).",
-      Infinity,
-      84,
-    );
-    applyStep(
-      "Complexation",
-      ["Cu(OH)₂_s", "ref:NH3"],
-      ["Cu(NH3)4", "OH"],
-      "Excess ammonia dissolves copper(II) hydroxide into tetraamminecopper(II).",
-    );
-    applyStep(
-      "Precipitation",
-      ["Zn(OH)4", "H"],
-      ["Zn(OH)₂_s", "H2O"],
-      "Acid neutralises tetrahydroxozincate(II) back to zinc hydroxide.",
-    );
-    if (quantities.OH && quantities.OH / waterMl > 0.05) {
+      // Coordination complexes & amphoteric dissolution.
+      applyStep(
+        "Dissociation",
+        ["Cu(NH3)4", "H"],
+        ["Cu", "NH4"],
+        "Acid protonates the ammine ligands and dissociates the copper(II) complex.",
+      );
       applyStep(
         "Complexation",
-        ["Zn(OH)₂_s", "OH"],
-        ["Zn(OH)4"],
-        "Amphoteric zinc hydroxide dissolves in excess hydroxide as tetrahydroxozincate(II).",
-      );
-    }
-
-    // Active metals evolve hydrogen gas with strong acid (H⁺/H₂, E° = 0.000 V).
-    if (quantities.H) {
-      applyStep(
-        "Gas evolution",
-        ["Zn_s", "H"],
-        ["Zn", "H2"],
-        "Zinc reduces H⁺ (E°cell = +0.763 V), releasing hydrogen gas.",
+        ["Cu", "ref:NH3"],
+        ["Cu(NH3)4"],
+        "Ammonia coordinates copper(II) to form deep royal-blue tetraamminecopper(II).",
         Infinity,
-        153.9,
+        84,
       );
       applyStep(
-        "Gas evolution",
-        ["Fe_s", "H"],
-        ["Fe", "H2"],
-        "Iron reduces H⁺ (E°cell = +0.440 V), releasing hydrogen gas.",
-        Infinity,
-        89.1,
+        "Complexation",
+        ["Cu(OH)₂_s", "ref:NH3"],
+        ["Cu(NH3)4", "OH"],
+        "Excess ammonia dissolves copper(II) hydroxide into tetraamminecopper(II).",
       );
-    }
-
-    for (const solidDef of G.solids) {
-      if (solidDef.b === "OH") {
+      applyStep(
+        "Precipitation",
+        ["Zn(OH)4", "H"],
+        ["Zn(OH)₂_s", "H2O"],
+        "Acid neutralises tetrahydroxozincate(II) back to zinc hydroxide.",
+      );
+      if (quantities.OH && quantities.OH / waterMl > 0.05) {
         applyStep(
-          "Dissolution",
-          [solidDef.id, "H"],
-          [solidDef.a, "H2O"],
-          "The acid neutralises hydroxide in the solid.",
+          "Complexation",
+          ["Zn(OH)₂_s", "OH"],
+          ["Zn(OH)4"],
+          "Amphoteric zinc hydroxide dissolves in excess hydroxide as tetrahydroxozincate(II).",
         );
       }
-      if (solidDef.b === "CO3" && quantities[solidDef.id] && (quantities.H || quantities.HAc)) {
-        const acid = quantities.H ? "H" : "HAc";
+
+      // Active metals evolve hydrogen gas with strong acid (H⁺/H₂, E° = 0.000 V).
+      if (quantities.H) {
         applyStep(
           "Gas evolution",
-          [solidDef.id, acid],
-          acid === "H"
-            ? [solidDef.a, "H2O", "CO2"]
-            : [solidDef.a, "H2O", "CO2", "Ac"],
-          "Acid reacts with the solid carbonate. Two acid equivalents release one carbon dioxide molecule.",
+          ["Zn_s", "H"],
+          ["Zn", "H2"],
+          "Zinc reduces H⁺ (E°cell = +0.763 V), releasing hydrogen gas.",
+          Infinity,
+          153.9,
         );
-      }
-    }
-
-    const { changes, converged, pool } = equilibrate(quantities, waterMl, temp);
-    if (!converged) {
-      notes.add("Competing solids did not converge. Results are approximate.");
-    }
-    for (const change of changes) {
-      if (Math.abs(change.extent) > 1e-10) {
-        const isForming = change.extent > 0;
-        const reason =
-          "Initial Q = " +
-          formatSig(change.initial) +
-          ", Ksp(T) = " +
-          formatSig(change.ksp) +
-          ". " +
-          (isForming ? "Solid forms." : "Solid dissolves.") +
-          " Final Q ≈ " +
-          formatSig(change.final) +
-          ".";
         applyStep(
-          isForming ? "Precipitation" : "Dissolution",
-          isForming ? [change.a, change.b] : [change.id],
-          isForming ? [change.id] : [change.a, change.b],
-          reason,
-          Math.abs(change.extent),
-        );
-      } else if (!pass && change.initial > 0 && change.initial <= change.ksp) {
-        notes.add(
-          "Q = " +
-            formatSig(change.initial) +
-            " does not exceed Ksp(T) = " +
-            formatSig(change.ksp) +
-            " for " +
-            change.id.replace("_s", "") +
-            ".",
+          "Gas evolution",
+          ["Fe_s", "H"],
+          ["Fe", "H2"],
+          "Iron reduces H⁺ (E°cell = +0.440 V), releasing hydrogen gas.",
+          Infinity,
+          89.1,
         );
       }
-    }
-    if (changes.some((change) => Math.abs(change.extent) > 1e-10)) {
-      for (const { a, b, id } of changes) {
-        for (const speciesId of [a, b, id]) {
-          if (pool[speciesId] > 0) quantities[speciesId] = pool[speciesId];
-          else delete quantities[speciesId];
-        }
-      }
-    }
 
-    for (const [donor, donorPotential] of reductionSeries) {
-      if (!quantities[donor + "_s"]) continue;
-      for (const [acceptor, acceptorPotential] of reductionSeries) {
-        if (
-          acceptorPotential > donorPotential &&
-          quantities[donor + "_s"] &&
-          quantities[acceptor]
-        ) {
-          const electrons =
-            getCoefficients([donor + "_s", acceptor], [donor, acceptor + "_s"])[0] *
-            G.get(donor).charge;
-          const { deltaG, logK } = redox(
-            acceptorPotential - donorPotential,
-            electrons,
-            temp,
-          );
+      for (const solidDef of G.solids) {
+        if (solidDef.b === "OH") {
           applyStep(
-            "Displacement",
-            [donor + "_s", acceptor],
-            [donor, acceptor + "_s"],
-            "Electrons move to " +
-              nameOf(acceptor) +
-              ". Standard cell potential = " +
-              formatSig(acceptorPotential - donorPotential) +
-              " V. ΔG° ≈ " +
-              formatSig(deltaG) +
-              " kJ/mol and log₁₀ K ≈ " +
-              formatSig(logK) +
-              " for " +
-              electrons +
-              " transferred electrons. Assumes constant potential and no passivation.",
-            Infinity,
-            DISPLACEMENT_HEAT[donor + "/" + acceptor] ?? 0,
+            "Dissolution",
+            [solidDef.id, "H"],
+            [solidDef.a, "H2O"],
+            "The acid neutralises hydroxide in the solid.",
+          );
+        }
+        if (
+          solidDef.b === "CO3" &&
+          quantities[solidDef.id] &&
+          (quantities.H || quantities.HAc)
+        ) {
+          const acid = quantities.H ? "H" : "HAc";
+          applyStep(
+            "Gas evolution",
+            [solidDef.id, acid],
+            acid === "H"
+              ? [solidDef.a, "H2O", "CO2"]
+              : [solidDef.a, "H2O", "CO2", "Ac"],
+            "Acid reacts with the solid carbonate. Two acid equivalents release one carbon dioxide molecule.",
           );
         }
       }
-    }
+
+      const { changes, converged, pool } = equilibrate(
+        quantities,
+        waterMl,
+        temp,
+      );
+      if (!converged) {
+        notes.add(
+          "Competing solids did not converge. Results are approximate.",
+        );
+      }
+      for (const change of changes) {
+        if (Math.abs(change.extent) > 1e-10) {
+          const isForming = change.extent > 0;
+          const reason =
+            "Initial Q = " +
+            formatSig(change.initial) +
+            ", Ksp(T) = " +
+            formatSig(change.ksp) +
+            ". " +
+            (isForming ? "Solid forms." : "Solid dissolves.") +
+            " Final Q ≈ " +
+            formatSig(change.final) +
+            ".";
+          applyStep(
+            isForming ? "Precipitation" : "Dissolution",
+            isForming ? [change.a, change.b] : [change.id],
+            isForming ? [change.id] : [change.a, change.b],
+            reason,
+            Math.abs(change.extent),
+          );
+        } else if (
+          !pass &&
+          change.initial > 0 &&
+          change.initial <= change.ksp
+        ) {
+          notes.add(
+            "Q = " +
+              formatSig(change.initial) +
+              " does not exceed Ksp(T) = " +
+              formatSig(change.ksp) +
+              " for " +
+              change.id.replace("_s", "") +
+              ".",
+          );
+        }
+      }
+      if (changes.some((change) => Math.abs(change.extent) > 1e-10)) {
+        for (const { a, b, id } of changes) {
+          for (const speciesId of [a, b, id]) {
+            if (pool[speciesId] > 0) quantities[speciesId] = pool[speciesId];
+            else delete quantities[speciesId];
+          }
+        }
+      }
+
+      for (const [donor, donorPotential] of reductionSeries) {
+        if (!quantities[donor + "_s"]) continue;
+        for (const [acceptor, acceptorPotential] of reductionSeries) {
+          if (
+            acceptorPotential > donorPotential &&
+            quantities[donor + "_s"] &&
+            quantities[acceptor]
+          ) {
+            const electrons =
+              getCoefficients(
+                [donor + "_s", acceptor],
+                [donor, acceptor + "_s"],
+              )[0] * G.get(donor).charge;
+            const { deltaG, logK } = redox(
+              acceptorPotential - donorPotential,
+              electrons,
+              temp,
+            );
+            applyStep(
+              "Displacement",
+              [donor + "_s", acceptor],
+              [donor, acceptor + "_s"],
+              "Electrons move to " +
+                nameOf(acceptor) +
+                ". Standard cell potential = " +
+                formatSig(acceptorPotential - donorPotential) +
+                " V. ΔG° ≈ " +
+                formatSig(deltaG) +
+                " kJ/mol and log₁₀ K ≈ " +
+                formatSig(logK) +
+                " for " +
+                electrons +
+                " transferred electrons. Assumes constant potential and no passivation.",
+              Infinity,
+              DISPLACEMENT_HEAT[donor + "/" + acceptor] ?? 0,
+            );
+          }
+        }
+      }
     }
 
     // Organic synthesis reactions (run above activation threshold; acid-catalysed where noted).
-    if (!esterified && temp >= 55 && quantities.H > 0 && quantities.HAc && quantities["ref:C2H5OH"]) {
-      const cap = Math.min(quantities.HAc, quantities["ref:C2H5OH"]) * 0.67;
+    if (!options?.deferSlowKinetics) {
       if (
-        applyStep(
-          "Esterification",
-          ["HAc", "ref:C2H5OH"],
-          ["ref:CH3COOC2H5", "H2O"],
-          "Acid-catalysed Fischer esterification reaches ~67% equilibrium yield.",
-          cap,
-          4,
-          true,
-        )
+        !esterified &&
+        temp >= 55 &&
+        quantities.H > 0 &&
+        quantities.HAc &&
+        quantities["ref:C2H5OH"]
       ) {
-        esterified = true;
+        const cap = Math.min(quantities.HAc, quantities["ref:C2H5OH"]) * 0.67;
+        if (
+          applyStep(
+            "Esterification",
+            ["HAc", "ref:C2H5OH"],
+            ["ref:CH3COOC2H5", "H2O"],
+            "Acid-catalysed Fischer esterification reaches ~67% equilibrium yield.",
+            cap,
+            4,
+            true,
+          )
+        ) {
+          esterified = true;
+        }
       }
-    }
-    if (temp >= 45 && (quantities.H > 0 || quantities["ref:H3PO4"] > 0)) {
-      applyStep(
-        "Acetylation",
-        ["ref:C7H6O3", "ref:C4H6O3"],
-        ["ref:C9H8O4", "HAc"],
-        "Acid-catalysed acetylation of salicylic acid yields aspirin and acetic acid.",
-        Infinity,
-        58,
-        true,
-      );
-    }
-    if (temp >= 45 && waterMl) {
-      applyStep(
-        "Saponification",
-        ["ref:CH3COOC2H5", "OH"],
-        ["Ac", "ref:C2H5OH"],
-        "Base-promoted ester hydrolysis irreversibly yields acetate and ethanol.",
-        Infinity,
-        54,
-      );
-      applyStep(
-        "Hydrolysis",
-        ["ref:C9H8O4", "OH"],
-        ["Salicylate", "HAc"],
-        "Alkaline hydrolysis cleaves aspirin into salicylate and acetic acid.",
-        Infinity,
-        48,
-      );
-    }
-    if (temp >= 50) {
-      applyStep(
-        "Oxidation",
-        ["ref:C2H5OH", "ref:H2O2"],
-        ["ref:C2H4O", "H2O"],
-        "Peroxide oxidation converts ethanol to acetaldehyde.",
-        Infinity,
-        140,
-        true,
-      );
-      applyStep(
-        "Oxidation",
-        ["ref:C3H8O", "ref:H2O2"],
-        ["ref:C3H6O", "H2O"],
-        "Peroxide oxidation converts isopropanol to acetone.",
-        Infinity,
-        150,
-        true,
+      if (temp >= 45 && (quantities.H > 0 || quantities["ref:H3PO4"] > 0)) {
+        applyStep(
+          "Acetylation",
+          ["ref:C7H6O3", "ref:C4H6O3"],
+          ["ref:C9H8O4", "HAc"],
+          "Acid-catalysed acetylation of salicylic acid yields aspirin and acetic acid.",
+          Infinity,
+          58,
+          true,
+        );
+      }
+      if (temp >= 45 && waterMl) {
+        applyStep(
+          "Saponification",
+          ["ref:CH3COOC2H5", "OH"],
+          ["Ac", "ref:C2H5OH"],
+          "Base-promoted ester hydrolysis irreversibly yields acetate and ethanol.",
+          Infinity,
+          54,
+        );
+        applyStep(
+          "Hydrolysis",
+          ["ref:C9H8O4", "OH"],
+          ["Salicylate", "HAc"],
+          "Alkaline hydrolysis cleaves aspirin into salicylate and acetic acid.",
+          Infinity,
+          48,
+        );
+      }
+      if (temp >= 50) {
+        applyStep(
+          "Oxidation",
+          ["ref:C2H5OH", "ref:H2O2"],
+          ["ref:C2H4O", "H2O"],
+          "Peroxide oxidation converts ethanol to acetaldehyde.",
+          Infinity,
+          140,
+          true,
+        );
+        applyStep(
+          "Oxidation",
+          ["ref:C3H8O", "ref:H2O2"],
+          ["ref:C3H6O", "H2O"],
+          "Peroxide oxidation converts isopropanol to acetone.",
+          Infinity,
+          150,
+          true,
+        );
+      }
+    } else if (
+      (quantities.HAc && quantities["ref:C2H5OH"]) ||
+      (quantities["ref:CH3COOC2H5"] && quantities.OH) ||
+      (quantities["ref:C7H6O3"] && quantities["ref:C4H6O3"]) ||
+      (quantities["ref:C9H8O4"] && quantities.OH) ||
+      quantities["ref:H2O2"]
+    ) {
+      notes.add(
+        "Timed kinetics active: advance the reaction clock to progress slow reactions.",
       );
     }
 
@@ -646,10 +693,9 @@ function evaluate(mixture: Mixture) {
     remainingKeys.some((id) => HAZARD_SPECIES.has(id)) || gas > 0;
   const isStock =
     (remainingKeys.length === 1 && singleStockSpecies.has(remainingKeys[0])) ||
-    multiStockSpecies.some((ions) =>
-      remainingKeys.every((id) => ions.has(id)),
-    );
-  const isSimple = isStock || remainingKeys.every((id) => SIMPLE_SPECIES.has(id));
+    multiStockSpecies.some((ions) => remainingKeys.every((id) => ions.has(id)));
+  const isSimple =
+    isStock || remainingKeys.every((id) => SIMPLE_SPECIES.has(id));
 
   const hasUnknown = !!(
     remainingKeys.some((id) => !records.has(id)) ||
@@ -670,14 +716,21 @@ function evaluate(mixture: Mixture) {
       "Some redox, complexation or solid reactions are outside this model. Results may be partial.",
     );
   }
-  if (steps.some((step) => step.kind === "Precipitation") && Math.abs(temp - 25) > 5) {
+  if (
+    steps.some((step) => step.kind === "Precipitation") &&
+    Math.abs(temp - 25) > 5
+  ) {
     notes.add("Ksp adjusted via van 't Hoff ΔH°sol estimate from 25 °C.");
   }
   if (volumeMl > 0 && waterMl === 0) {
-    notes.add("Non-aqueous organic medium; aqueous acid–base reactions are skipped.");
+    notes.add(
+      "Non-aqueous organic medium; aqueous acid–base reactions are skipped.",
+    );
   }
   if (temp >= G.water.boil) {
-    notes.add("Above normal boiling point; vapour-pressure equilibrium requires pressurised containment.");
+    notes.add(
+      "Above normal boiling point; vapour-pressure equilibrium requires pressurised containment.",
+    );
   }
 
   const status = steps.length
@@ -706,8 +759,14 @@ function evaluate(mixture: Mixture) {
     warning: hasHazard
       ? "Virtual only · Reagents may be hazardous. Never reproduce mixtures."
       : "",
-    events: steps.map((step) => [step.kind, step.equation, explain(step)].join("|")),
+    events: steps.map((step) =>
+      [step.kind, step.equation, explain(step)].join("|"),
+    ),
   };
 }
 
-export const AlchemistEngine = { evaluate, explain };
+export const AlchemistEngine = {
+  evaluate,
+  explain,
+  solveCoupled: solveCoupledEquilibrium,
+};

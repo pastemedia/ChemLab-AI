@@ -3,5 +3,10 @@ import { createRoot } from "react-dom/client";
 import "@fontsource-variable/inter/index.css";
 import "./style.css";
 import { App } from "./App.tsx";
+import { ErrorBoundary } from "./components/ErrorBoundary.tsx";
 
-createRoot(document.getElementById("root")!).render(<App />);
+createRoot(document.getElementById("root")!).render(
+  <ErrorBoundary label="ChemLab">
+    <App />
+  </ErrorBoundary>,
+);

@@ -122,7 +122,9 @@ Object.assign(species, {
 
 export const nameOf = (id: string) =>
   species[id] ||
-  (id.endsWith("_s") ? id.replace("_s", " (s)") : records.get(id)?.formula || id);
+  (id.endsWith("_s")
+    ? id.replace("_s", " (s)")
+    : records.get(id)?.formula || id);
 
 export const ions: Record<string, string> = {
   H: "Hydrogen",
@@ -341,7 +343,12 @@ for (const solidDef of solids) {
     Solubility: "Sparingly soluble",
   });
   for (const ionId of [solidDef.a, solidDef.b]) {
-    linkEntries(solidDef.id, ionId, "In equilibrium with", "Can precipitate as");
+    linkEntries(
+      solidDef.id,
+      ionId,
+      "In equilibrium with",
+      "Can precipitate as",
+    );
   }
 }
 
@@ -352,16 +359,17 @@ function registerStock(
   index: number,
   labFormOverride?: string,
 ) {
-  const id = records.has(parts) && index >= 75
-    ? parts
-    : category === "Metals" ||
-        category === "Indicators" ||
-        category === "Solids" ||
-        parts === "HAc"
+  const id =
+    records.has(parts) && index >= 75
       ? parts
-      : index === 5
-        ? "H2O"
-        : "stock:" + formula;
+      : category === "Metals" ||
+          category === "Indicators" ||
+          category === "Solids" ||
+          parts === "HAc"
+        ? parts
+        : index === 5
+          ? "H2O"
+          : "stock:" + formula;
   stockIds.push(id);
 
   const entry =
@@ -379,7 +387,9 @@ function registerStock(
       ? "Pure liquid"
       : category === "Indicators"
         ? "Indicator solution"
-        : category === "Solids" || category === "Metals" || category === "Oxides"
+        : category === "Solids" ||
+            category === "Metals" ||
+            category === "Oxides"
           ? "Solid"
           : category === "Gases"
             ? "Gas"
@@ -404,7 +414,9 @@ function registerStock(
   }
   if (category === "Acids") {
     entry.properties.Strength =
-      id === "HAc" || id.startsWith("ref:") ? "Weak" : "Strong first dissociation";
+      id === "HAc" || id.startsWith("ref:")
+        ? "Weak"
+        : "Strong first dissociation";
   }
   if (category === "Bases") {
     entry.properties.Strength = id === "ref:NH3" ? "Weak" : "Strong";
@@ -467,24 +479,27 @@ registerEntry(
   "Ion",
   formatThermo(-132.5, -79.3, 113.4),
 );
-registerEntry(
-  "Cu(NH3)4",
-  "[Cu(NH₃)₄]²⁺",
-  "Tetraamminecopper(II) ion",
-  "Ion",
-  { Phase: "Aqueous", Colour: "Deep royal blue" },
-);
-registerEntry(
-  "Zn(OH)4",
-  "[Zn(OH)₄]²⁻",
-  "Tetrahydroxozincate(II) ion",
-  "Ion",
-  { Phase: "Aqueous", Behaviour: "Amphoteric complex" },
-);
-registerEntry("Benzoate", "C₇H₅O₂⁻", "Benzoate ion", "Ion", { Phase: "Aqueous" });
-registerEntry("Salicylate", "C₇H₅O₃⁻", "Salicylate ion", "Ion", { Phase: "Aqueous" });
+registerEntry("Cu(NH3)4", "[Cu(NH₃)₄]²⁺", "Tetraamminecopper(II) ion", "Ion", {
+  Phase: "Aqueous",
+  Colour: "Deep royal blue",
+});
+registerEntry("Zn(OH)4", "[Zn(OH)₄]²⁻", "Tetrahydroxozincate(II) ion", "Ion", {
+  Phase: "Aqueous",
+  Behaviour: "Amphoteric complex",
+});
+registerEntry("Benzoate", "C₇H₅O₂⁻", "Benzoate ion", "Ion", {
+  Phase: "Aqueous",
+});
+registerEntry("Salicylate", "C₇H₅O₃⁻", "Salicylate ion", "Ion", {
+  Phase: "Aqueous",
+});
 linkEntries("Cu", "Cu(NH3)4", "Complexes with NH₃ to", "Dissociates to");
-linkEntries("Zn(OH)₂_s", "Zn(OH)4", "Dissolves in excess OH⁻ as", "Precipitates as");
+linkEntries(
+  "Zn(OH)₂_s",
+  "Zn(OH)4",
+  "Dissolves in excess OH⁻ as",
+  "Precipitates as",
+);
 
 // Approximate standard enthalpies of dissolution ΔH°sol (kJ/mol) for van 't Hoff Ksp(T).
 export const SOLID_DH_SOL: Record<string, number> = {
@@ -518,19 +533,97 @@ export type PureLiquidProp = {
 };
 
 export const PURE_LIQUID_PROPS: Record<string, PureLiquidProp> = {
-  "ref:C2H5OH": { density: 0.789, bp: 78.4, miscible: true, volatile: true, logP: -0.31 },
-  "ref:CH3OH": { density: 0.792, bp: 64.7, miscible: true, volatile: true, logP: -0.77 },
-  "ref:C3H6O": { density: 0.784, bp: 56.1, miscible: true, volatile: true, logP: -0.24 },
-  "ref:C6H6": { density: 0.876, bp: 80.1, miscible: false, volatile: true, logP: 2.13 },
-  "ref:C3H8O3": { density: 1.261, bp: 290, miscible: true, volatile: false, logP: -1.76 },
-  "ref:C8H11N": { density: 0.965, bp: 195, miscible: false, volatile: true, logP: 1.41 },
-  "ref:H2O2": { density: 1.11, bp: 108, miscible: true, volatile: false, logP: -1.57 },
-  "ref:CH3COOC2H5": { density: 0.902, bp: 77.1, miscible: false, volatile: true, logP: 0.73 },
-  "ref:C4H6O3": { density: 1.082, bp: 139.8, miscible: false, volatile: true, logP: -0.58 },
-  "ref:C3H8O": { density: 0.786, bp: 82.6, miscible: true, volatile: true, logP: 0.05 },
-  "ref:C2H4O": { density: 0.784, bp: 20.2, miscible: true, volatile: true, logP: -0.34 },
-  "element:Br": { density: 3.12, bp: 58.8, miscible: false, volatile: true, logP: 1.03 },
-  "element:Hg": { density: 13.53, bp: 356.7, miscible: false, volatile: false, logP: 0.62 },
+  "ref:C2H5OH": {
+    density: 0.789,
+    bp: 78.4,
+    miscible: true,
+    volatile: true,
+    logP: -0.31,
+  },
+  "ref:CH3OH": {
+    density: 0.792,
+    bp: 64.7,
+    miscible: true,
+    volatile: true,
+    logP: -0.77,
+  },
+  "ref:C3H6O": {
+    density: 0.784,
+    bp: 56.1,
+    miscible: true,
+    volatile: true,
+    logP: -0.24,
+  },
+  "ref:C6H6": {
+    density: 0.876,
+    bp: 80.1,
+    miscible: false,
+    volatile: true,
+    logP: 2.13,
+  },
+  "ref:C3H8O3": {
+    density: 1.261,
+    bp: 290,
+    miscible: true,
+    volatile: false,
+    logP: -1.76,
+  },
+  "ref:C8H11N": {
+    density: 0.965,
+    bp: 195,
+    miscible: false,
+    volatile: true,
+    logP: 1.41,
+  },
+  "ref:H2O2": {
+    density: 1.11,
+    bp: 108,
+    miscible: true,
+    volatile: false,
+    logP: -1.57,
+  },
+  "ref:CH3COOC2H5": {
+    density: 0.902,
+    bp: 77.1,
+    miscible: false,
+    volatile: true,
+    logP: 0.73,
+  },
+  "ref:C4H6O3": {
+    density: 1.082,
+    bp: 139.8,
+    miscible: false,
+    volatile: true,
+    logP: -0.58,
+  },
+  "ref:C3H8O": {
+    density: 0.786,
+    bp: 82.6,
+    miscible: true,
+    volatile: true,
+    logP: 0.05,
+  },
+  "ref:C2H4O": {
+    density: 0.784,
+    bp: 20.2,
+    miscible: true,
+    volatile: true,
+    logP: -0.34,
+  },
+  "element:Br": {
+    density: 3.12,
+    bp: 58.8,
+    miscible: false,
+    volatile: true,
+    logP: 1.03,
+  },
+  "element:Hg": {
+    density: 13.53,
+    bp: 356.7,
+    miscible: false,
+    volatile: false,
+    logP: 0.62,
+  },
 };
 
 const referenceRows = `NH3 Ammonia
@@ -730,7 +823,11 @@ for (const row of referenceRows) {
     category = "Acids";
     color = "#ee6872";
     labForm = "0.10 mol/L aqueous";
-  } else if (rawFormula.includes("·") || SOLID_REF_SALTS.has(rawFormula) || rawFormula === "SiO2") {
+  } else if (
+    rawFormula.includes("·") ||
+    SOLID_REF_SALTS.has(rawFormula) ||
+    rawFormula === "SiO2"
+  ) {
     category = "Solids";
     color =
       rawFormula === "CuSO4·5H2O"
@@ -833,7 +930,9 @@ for (const symbol of Object.keys(potentials)) {
 
 export function stockForm(reagentIndex: number) {
   const id = stockIds[reagentIndex];
-  return (id && records.get(id)?.properties["Lab form"]) || "0.10 mol/L aqueous";
+  return (
+    (id && records.get(id)?.properties["Lab form"]) || "0.10 mol/L aqueous"
+  );
 }
 
 for (const entry of records.values()) {
@@ -856,7 +955,8 @@ for (const entry of records.values()) {
   }
 }
 
-const normalizeQuery = (text: string) => text.normalize("NFKC").replace(/−/g, "-");
+const normalizeQuery = (text: string) =>
+  text.normalize("NFKC").replace(/−/g, "-");
 
 export const ChemGraph = {
   lookup(query: string) {
@@ -875,12 +975,10 @@ export const ChemGraph = {
   },
   related(id: string) {
     return (
-      records
-        .get(id)
-        ?.links.map((linkItem) => ({
-          ...linkItem,
-          entry: records.get(linkItem.id)!,
-        })) || []
+      records.get(id)?.links.map((linkItem) => ({
+        ...linkItem,
+        entry: records.get(linkItem.id)!,
+      })) || []
     );
   },
   solids,

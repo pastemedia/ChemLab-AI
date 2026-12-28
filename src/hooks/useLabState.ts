@@ -238,11 +238,11 @@ export function useLabState({
     action();
     if (
       draftLab.challenge &&
-      targetVessel.events.some((event) => event.startsWith(draftLab.challenge)) &&
+      targetVessel.events.some((event) =>
+        event.startsWith(draftLab.challenge),
+      ) &&
       (draftLab.challenge !== "Neutralisation" ||
-        Math.abs(
-          (ph(targetVessel) ?? -10) - pKw(targetVessel.temp) / 2,
-        ) < 0.05)
+        Math.abs((ph(targetVessel) ?? -10) - pKw(targetVessel.temp) / 2) < 0.05)
     ) {
       draftLab.log.unshift("✓ " + draftLab.challenge);
     }

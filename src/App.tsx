@@ -4,7 +4,14 @@ import { add, bath, library } from "./chemistry.ts";
 import { createUnknownLab, type UnknownMode } from "./unknowns.ts";
 import { useLabState } from "./hooks/useLabState.ts";
 import { useLatestHandler } from "./hooks/useLatestHandler.ts";
+import { stepBenchKinetics } from "./kinetics.ts";
 import { BenchControls } from "./components/BenchControls.tsx";
+import {
+  BenchFallback2D,
+  isFallback2DForced,
+  supportsWebGL2,
+} from "./components/BenchFallback2D.tsx";
+import { ErrorBoundary } from "./components/ErrorBoundary.tsx";
 import { Header } from "./components/Header.tsx";
 import { InspectorPanel } from "./components/InspectorPanel.tsx";
 import { LabModals } from "./components/LabModals.tsx";
@@ -21,6 +28,8 @@ export function App() {
   const [reagentIndex, setReagentIndex] = useState(0);
   const [amountText, setAmountText] = useState("25");
   const [destinationId, setDestinationId] = useState(1);
+  const [forcedFallback] = useState(() => isFallback2DForced());
+  const [use3D, setUse3D] = useState(() => supportsWebGL2());
 
   const [isSmallScreen, setIsSmallScreen] = useState(isMobileViewport);
   const [showLeftPanel, setShowLeftPanel] = useState(!isMobileViewport());
@@ -44,7 +53,8 @@ export function App() {
     const mode = params.get("unknown");
     if (mode === "titration" || mode === "cation" || mode === "organic") {
       const parsedSeed = Number(params.get("seed"));
-      const seed = Number.isInteger(parsedSeed) && parsedSeed > 0 ? parsedSeed : undefined;
+      const seed =
+        Number.isInteger(parsedSeed) && parsedSeed > 0 ? parsedSeed : undefined;
       const loaded = createUnknownLab(mode as UnknownMode, seed);
       labState.restoreLab(loaded);
       setModal("Challenges");
@@ -108,7 +118,10 @@ export function App() {
         labState.recordAfter(
           targetVessel,
           draftLab,
-          () => add(targetVessel, 5, volume),
+          () =>
+            add(targetVessel, 5, volume, {
+              deferSlowKinetics: draftLab.kineticsMode === "timed",
+            }),
           "Rinsed " + targetVessel.label + " with " + volume + " mL H₂O",
           false,
         ),
@@ -162,8 +175,10 @@ export function App() {
       return;
     }
     if (toolName === "Microwave") {
-      labState.editLab((targetVessel) => {
-        bath(targetVessel, 85);
+      labState.editLab((targetVessel, draftLab) => {
+        bath(targetVessel, 85, false, {
+          deferSlowKinetics: draftLab.kineticsMode === "timed",
+        });
         labState.playEffect("Heat", targetVessel);
         return "Microwave heated " + targetVessel.label + " to 85 °C";
       });
@@ -285,18 +300,55 @@ export function App() {
             );
           }}
         >
-          <React.Suspense fallback={<p role="status">Loading the 3D bench…</p>}>
-            <Scene
+          {use3D ? (
+            <ErrorBoundary
+              label="3D Bench"
+              fallback={(_, reset) => (
+                <BenchFallback2D
+                  items={labState.lab.items}
+                  selectedId={labState.selectedVessel.id}
+                  labelsRef={labelsRef}
+                  onSelectVessel={(id) => {
+                    labState.selectVessel(id);
+                    if (isSmallScreen) setShowRightPanel(true);
+                  }}
+                  onRetry3D={() => {
+                    reset();
+                    setUse3D(supportsWebGL2());
+                  }}
+                />
+              )}
+            >
+              <React.Suspense
+                fallback={<p role="status">Loading the 3D bench…</p>}
+              >
+                <Scene
+                  items={labState.lab.items}
+                  sel={labState.selectedVessel.id}
+                  choose={handleSelectVessel}
+                  move={handleMoveVessel}
+                  fx={labState.activeCue}
+                  controls={controlsRef}
+                  labels={labelsRef}
+                  mobile={isSmallScreen}
+                />
+              </React.Suspense>
+            </ErrorBoundary>
+          ) : (
+            <BenchFallback2D
               items={labState.lab.items}
-              sel={labState.selectedVessel.id}
-              choose={handleSelectVessel}
-              move={handleMoveVessel}
-              fx={labState.activeCue}
-              controls={controlsRef}
-              labels={labelsRef}
-              mobile={isSmallScreen}
+              selectedId={labState.selectedVessel.id}
+              labelsRef={labelsRef}
+              forced={forcedFallback}
+              onSelectVessel={(id) => {
+                labState.selectVessel(id);
+                if (isSmallScreen) setShowRightPanel(true);
+              }}
+              onRetry3D={
+                forcedFallback ? undefined : () => setUse3D(supportsWebGL2())
+              }
             />
-          </React.Suspense>
+          )}
           <BenchControls
             lab={labState.lab}
             selectedVessel={labState.selectedVessel}
@@ -341,6 +393,18 @@ export function App() {
             onOpenGraph={openInGraph}
             onOpenMolecularView={() => setModal("Molecular view")}
             onOpenNotebook={() => setModal("Notebook")}
+            onAdvanceKinetics={(dtSec) =>
+              labState.editLab((targetVessel) => {
+                const res = stepBenchKinetics(targetVessel, dtSec);
+                if (!res.reactionsRun.length) {
+                  return `No active kinetic reactants in ${targetVessel.label}`;
+                }
+                labState.showToast(
+                  `Advanced ${targetVessel.label} by ${dtSec} s`,
+                );
+                return `Stepped kinetics +${dtSec} s on ${targetVessel.label} (${res.reactionsRun.join(", ")})`;
+              })
+            }
           />
         )}
       </main>

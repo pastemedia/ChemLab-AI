@@ -35,7 +35,9 @@ export function StructureView({
     setAnalysis(undefined);
     setCompound(undefined);
     try {
-      const data = isCustomSmiles ? undefined : await lookup(queryInput, refresh);
+      const data = isCustomSmiles
+        ? undefined
+        : await lookup(queryInput, refresh);
       setCompound(data);
       setAnalysis(await analyse(data?.SMILES || queryInput.trim()));
     } catch (error) {
@@ -167,8 +169,7 @@ export function StructureView({
                 {analysis.rings} rings
               </p>
               <p>
-                H-bond donors {analysis.donors} · Acceptors{" "}
-                {analysis.acceptors}
+                H-bond donors {analysis.donors} · Acceptors {analysis.acceptors}
               </p>
               <p>Exact mass {analysis.exact.toFixed(5)} Da</p>
             </div>

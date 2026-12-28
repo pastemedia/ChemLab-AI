@@ -42,7 +42,11 @@ try {
   await click("Reset lab");
   await click("Empty glassware");
   for (const text of ["Sodium bicarbonate", "Hydrochloric acid"]) {
-    await page.locator(".list button").filter({ hasText: text }).first().click();
+    await page
+      .locator(".list button")
+      .filter({ hasText: text })
+      .first()
+      .click();
     await click("Add to Beaker A");
   }
   await page.waitForTimeout(620);

@@ -33,13 +33,21 @@ function downloadFile(filename: string, content: string, mime: string) {
 function reportToCsv(report: InstrumentReport) {
   const esc = (s: string) => `"${String(s).replace(/"/g, '""')}"`;
   const lines = ["Section,Name,Detail,Value"];
-  for (const m of report.metrics) lines.push(["Metric", m.label, "", m.value].map(esc).join(","));
-  for (const r of report.rows) lines.push(["Row", r.name, r.detail, r.value].map(esc).join(","));
+  for (const m of report.metrics)
+    lines.push(["Metric", m.label, "", m.value].map(esc).join(","));
+  for (const r of report.rows)
+    lines.push(["Row", r.name, r.detail, r.value].map(esc).join(","));
   if (report.plot) {
     lines.push("");
-    lines.push([esc(report.plot.xLabel), esc(report.plot.yLabel), esc("Label")].join(","));
+    lines.push(
+      [esc(report.plot.xLabel), esc(report.plot.yLabel), esc("Label")].join(
+        ",",
+      ),
+    );
     for (const pt of report.plot.points) {
-      lines.push([pt.x, pt.y, pt.label ?? ""].map((v) => esc(String(v))).join(","));
+      lines.push(
+        [pt.x, pt.y, pt.label ?? ""].map((v) => esc(String(v))).join(","),
+      );
     }
   }
   return lines.join("\n");
@@ -61,7 +69,8 @@ function InstrumentPlot({ plot }: { plot: InstrumentPlotData }) {
     const t = (x - plot.xMin) / xSpan;
     return padL + (plot.reverseX ? 1 - t : t) * innerW;
   };
-  const mapY = (y: number) => padT + innerH - ((y - plot.yMin) / ySpan) * innerH;
+  const mapY = (y: number) =>
+    padT + innerH - ((y - plot.yMin) / ySpan) * innerH;
 
   const polyline = plot.points
     .map((pt) => `${mapX(pt.x).toFixed(1)},${mapY(pt.y).toFixed(1)}`)
@@ -88,8 +97,21 @@ function InstrumentPlot({ plot }: { plot: InstrumentPlotData }) {
           const y = mapY(val);
           return (
             <g key={`y-${val}`}>
-              <line x1={padL} y1={y} x2={width - padR} y2={y} stroke="#e7e4f8" strokeWidth="1" />
-              <text x={padL - 6} y={y + 4} textAnchor="end" fontSize="10" fill="#6b6b88">
+              <line
+                x1={padL}
+                y1={y}
+                x2={width - padR}
+                y2={y}
+                stroke="#e7e4f8"
+                strokeWidth="1"
+              />
+              <text
+                x={padL - 6}
+                y={y + 4}
+                textAnchor="end"
+                fontSize="10"
+                fill="#6b6b88"
+              >
                 {val >= 10 ? val.toFixed(0) : val.toFixed(1)}
               </text>
             </g>
@@ -98,17 +120,43 @@ function InstrumentPlot({ plot }: { plot: InstrumentPlotData }) {
         {xTicks.map((val) => {
           const x = mapX(val);
           return (
-            <text key={`x-${val}`} x={x} y={height - 18} textAnchor="middle" fontSize="10" fill="#6b6b88">
+            <text
+              key={`x-${val}`}
+              x={x}
+              y={height - 18}
+              textAnchor="middle"
+              fontSize="10"
+              fill="#6b6b88"
+            >
               {val >= 100 ? val.toFixed(0) : val.toFixed(1)}
             </text>
           );
         })}
-        <line x1={padL} y1={padT} x2={padL} y2={baselineY} stroke="#b9b5dc" strokeWidth="1" />
-        <line x1={padL} y1={baselineY} x2={width - padR} y2={baselineY} stroke="#b9b5dc" strokeWidth="1" />
+        <line
+          x1={padL}
+          y1={padT}
+          x2={padL}
+          y2={baselineY}
+          stroke="#b9b5dc"
+          strokeWidth="1"
+        />
+        <line
+          x1={padL}
+          y1={baselineY}
+          x2={width - padR}
+          y2={baselineY}
+          stroke="#b9b5dc"
+          strokeWidth="1"
+        />
         {plot.kind === "curve" ? (
           <>
             {area && <polygon points={area} fill="#7048ec18" />}
-            <polyline fill="none" stroke="#7048ec" strokeWidth="2" points={polyline} />
+            <polyline
+              fill="none"
+              stroke="#7048ec"
+              strokeWidth="2"
+              points={polyline}
+            />
           </>
         ) : (
           plot.points.map((pt, index) => {
@@ -116,9 +164,22 @@ function InstrumentPlot({ plot }: { plot: InstrumentPlotData }) {
             const y = mapY(pt.y);
             return (
               <g key={`${pt.x}-${index}`}>
-                <line x1={x} y1={baselineY} x2={x} y2={y} stroke="#7048ec" strokeWidth="2.2" />
+                <line
+                  x1={x}
+                  y1={baselineY}
+                  x2={x}
+                  y2={y}
+                  stroke="#7048ec"
+                  strokeWidth="2.2"
+                />
                 {pt.label && (
-                  <text x={x} y={Math.max(padT + 9, y - 4)} textAnchor="middle" fontSize="9.5" fill="#4c359d">
+                  <text
+                    x={x}
+                    y={Math.max(padT + 9, y - 4)}
+                    textAnchor="middle"
+                    fontSize="9.5"
+                    fill="#4c359d"
+                  >
                     {pt.label}
                   </text>
                 )}
@@ -126,7 +187,13 @@ function InstrumentPlot({ plot }: { plot: InstrumentPlotData }) {
             );
           })
         )}
-        <text x={padL + innerW / 2} y={height - 3} textAnchor="middle" fontSize="10.5" fill="#454563">
+        <text
+          x={padL + innerW / 2}
+          y={height - 3}
+          textAnchor="middle"
+          fontSize="10.5"
+          fill="#454563"
+        >
           {plot.xLabel}
         </text>
         <text
@@ -175,10 +242,15 @@ export function InstrumentModal({
   const [msMode, setMsMode] = useState<"ESI+" | "ESI-">("ESI+");
   const [nmrNucleus, setNmrNucleus] = useState<"1H" | "13C">("1H");
 
-  const report = analyzeWithInstrument(instrumentId, selectedVessel, lab.items, {
-    msMode,
-    nmrNucleus,
-  });
+  const report = analyzeWithInstrument(
+    instrumentId,
+    selectedVessel,
+    lab.items,
+    {
+      msMode,
+      nmrNucleus,
+    },
+  );
 
   return (
     <section className="instrument">
@@ -308,7 +380,10 @@ export function InstrumentModal({
                 onShowToast("Solvent unavailable.");
                 return;
               }
-              const volume = Math.min(25, selectedVessel.cap - selectedVessel.ml);
+              const volume = Math.min(
+                25,
+                selectedVessel.cap - selectedVessel.ml,
+              );
               if (volume <= 0) {
                 onShowToast("Not enough space in " + selectedVessel.label);
                 return;
@@ -392,7 +467,9 @@ export function InstrumentModal({
       {instrumentId === "waste" && (
         <button
           className="primary"
-          disabled={selectedVessel.ml <= 0 && !Object.keys(selectedVessel.q).length}
+          disabled={
+            selectedVessel.ml <= 0 && !Object.keys(selectedVessel.q).length
+          }
           onClick={() =>
             onEditLab((targetVessel) => {
               const stream = report.rows.find(
@@ -418,7 +495,10 @@ export function InstrumentModal({
       )}
 
       <div className="quick export-row">
-        <button type="button" onClick={() => onEditLab(() => report.logSummary)}>
+        <button
+          type="button"
+          onClick={() => onEditLab(() => report.logSummary)}
+        >
           <NotebookPen />
           Record in notebook
         </button>
@@ -448,12 +528,13 @@ export function InstrumentModal({
           <Download />
           Export JSON
         </button>
-        {["nmr", "ftir", "ms"].includes(instrumentId) && !selectedVessel.mystery && (
-          <button type="button" onClick={() => onOpenGraph("stock:CuSO₄")}>
-            <Network />
-            Open ChemGraph
-          </button>
-        )}
+        {["nmr", "ftir", "ms"].includes(instrumentId) &&
+          !selectedVessel.mystery && (
+            <button type="button" onClick={() => onOpenGraph("stock:CuSO₄")}>
+              <Network />
+              Open ChemGraph
+            </button>
+          )}
       </div>
     </section>
   );

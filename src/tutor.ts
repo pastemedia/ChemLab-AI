@@ -124,14 +124,13 @@ export function predict(
   return trial;
 }
 
-export function explainSample(
-  sample: Vessel,
-  intent: Intent | "unknown",
-) {
+export function explainSample(sample: Vessel, intent: Intent | "unknown") {
   const eq = aqueous(sample);
   const steps = sample.steps || [];
   const fallback = sample.events.length
-    ? sample.events.map((event) => event.split("|").slice(1).join(". ")).join(" ")
+    ? sample.events
+        .map((event) => event.split("|").slice(1).join(". "))
+        .join(" ")
     : sample.last;
 
   if (intent === "acid") {
@@ -266,9 +265,7 @@ export function explainSample(
   if (intent === "reaction") {
     return steps.length
       ? steps
-          .map(
-            (step) => step.equation + "\n" + AlchemistEngine.explain(step),
-          )
+          .map((step) => step.equation + "\n" + AlchemistEngine.explain(step))
           .join("\n")
       : fallback + " Try asking about pH or contents.";
   }

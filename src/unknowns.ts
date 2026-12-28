@@ -47,9 +47,10 @@ const ORGANIC_POOL: readonly { name: string; isPureLiquid: boolean }[] = [
 ];
 
 export function createUnknownLab(mode: UnknownMode, rawSeed?: number): Lab {
-  const seed = Number.isInteger(rawSeed) && (rawSeed as number) > 0
-    ? (rawSeed as number)
-    : Math.floor(1000 + Math.random() * 89999);
+  const seed =
+    Number.isInteger(rawSeed) && (rawSeed as number) > 0
+      ? (rawSeed as number)
+      : Math.floor(1000 + Math.random() * 89999);
   const rng = { value: seed >>> 0 };
 
   if (mode === "titration") {
@@ -92,6 +93,7 @@ export function createUnknownLab(mode: UnknownMode, rawSeed?: number): Lab {
       notes: "",
       challenge: "Unknown Acid Titration",
       assignment,
+      kineticsMode: "instant" as const,
     };
   }
 
@@ -125,6 +127,7 @@ export function createUnknownLab(mode: UnknownMode, rawSeed?: number): Lab {
       notes: "",
       challenge: "Qualitative Cation ID",
       assignment,
+      kineticsMode: "instant" as const,
     };
   }
 
@@ -163,6 +166,7 @@ export function createUnknownLab(mode: UnknownMode, rawSeed?: number): Lab {
     notes: "",
     challenge: "Unknown Organic ID",
     assignment,
+    kineticsMode: "instant" as const,
   };
 }
 

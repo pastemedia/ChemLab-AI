@@ -2,12 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Atom, FlaskConical, Send } from "lucide-react";
 import { library, ph, usesMmol, type Vessel } from "../chemistry.ts";
 import { classify, explainSample, predict } from "../tutor.ts";
-import {
-  analyse,
-  chemmcp,
-  moleculeChoices,
-  reference,
-} from "../structures.ts";
+import { analyse, chemmcp, moleculeChoices, reference } from "../structures.ts";
 import { Calculation } from "./Explorer.tsx";
 
 type TutorMessage = {
@@ -18,10 +13,7 @@ type TutorMessage = {
 };
 
 type OnDeviceSession = {
-  prompt: (
-    prompt: string,
-    options: { signal: AbortSignal },
-  ) => Promise<string>;
+  prompt: (prompt: string, options: { signal: AbortSignal }) => Promise<string>;
   destroy: () => void;
 };
 
@@ -98,8 +90,9 @@ export function Assistant({
   ) {
     // Use a local browser language model only if already installed and responsive.
     // Calculations stay authoritative and the deterministic answer is already shown.
-    const model = (window as unknown as { LanguageModel?: OnDeviceLanguageModel })
-      .LanguageModel;
+    const model = (
+      window as unknown as { LanguageModel?: OnDeviceLanguageModel }
+    ).LanguageModel;
     if (!model) return;
 
     try {
@@ -264,7 +257,11 @@ export function Assistant({
               type="number"
               value={amountText}
               min=".01"
-              max={usesMmol(reagentIndex) ? 100 : currentVessel.cap - currentVessel.ml}
+              max={
+                usesMmol(reagentIndex)
+                  ? 100
+                  : currentVessel.cap - currentVessel.ml
+              }
               required
               step="any"
               onChange={(event) => {
@@ -305,7 +302,8 @@ export function Assistant({
       </section>
       <section>
         <h3>
-          <Atom /> Ask about {trialVessel ? "the prediction" : currentVessel.label}
+          <Atom /> Ask about{" "}
+          {trialVessel ? "the prediction" : currentVessel.label}
         </h3>
         <p>
           The local tutor matches questions to lab calculations. ChemMCP checks

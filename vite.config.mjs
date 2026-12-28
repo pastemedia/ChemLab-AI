@@ -159,4 +159,26 @@ export default {
       configurePreviewServer: attach,
     },
   ],
+  build: {
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              name: "three-vendor",
+              test: /node_modules[\\/]three[\\/]/,
+            },
+            {
+              name: "r3f-vendor",
+              test: /node_modules[\\/]@react-three[\\/]fiber[\\/]/,
+            },
+            {
+              name: "icons-vendor",
+              test: /node_modules[\\/]lucide-react[\\/]/,
+            },
+          ],
+        },
+      },
+    },
+  },
 };

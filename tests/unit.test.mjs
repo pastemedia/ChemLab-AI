@@ -6,6 +6,7 @@ import {
   kspAtTemp,
   pKw,
   redox,
+  solveCoupledEquilibrium,
 } from "../src/equilibrium.ts";
 import {
   add,
@@ -39,6 +40,7 @@ import {
   KINETICS_REACTIONS,
   rateConstant,
   simulateKinetics,
+  stepBenchKinetics,
 } from "../src/kinetics.ts";
 import { createUnknownLab, gradeUnknown } from "../src/unknowns.ts";
 import { classify, explainSample, predict } from "../src/tutor.ts";
@@ -327,9 +329,7 @@ test("upgrade rejects corrupted, empty, or malformed saved labs", () => {
     { items: [] },
     { items: [{ type: "Beaker", id: 0 }] },
     {
-      items: [
-        { type: "Beaker", id: 0, x: 0, z: 0, ml: -5, temp: 22, q: {} },
-      ],
+      items: [{ type: "Beaker", id: 0, x: 0, z: 0, ml: -5, temp: 22, q: {} }],
     },
     {
       items: [
@@ -337,14 +337,10 @@ test("upgrade rejects corrupted, empty, or malformed saved labs", () => {
       ],
     },
     {
-      items: [
-        { type: "Beaker", id: 0, x: NaN, z: 0, ml: 10, temp: 22, q: {} },
-      ],
+      items: [{ type: "Beaker", id: 0, x: NaN, z: 0, ml: 10, temp: 22, q: {} }],
     },
     {
-      items: [
-        { type: "Beaker", id: 0, x: 0, z: 0, ml: 10, temp: 22, q: [] },
-      ],
+      items: [{ type: "Beaker", id: 0, x: 0, z: 0, ml: 10, temp: 22, q: [] }],
     },
   ];
   for (const bad of badSaves) {
@@ -555,7 +551,10 @@ test("newly added dataset solids, hydrates, ammonia, organics, gases and element
   dose(ammonia, "NH₃", 50);
   dose(ammonia, "PhPh", 1);
   bath(ammonia, 25);
-  assert.ok(Math.abs(ph(ammonia) - 11.13) < 0.02, `Unexpected NH3 pH: ${ph(ammonia)}`);
+  assert.ok(
+    Math.abs(ph(ammonia) - 11.13) < 0.02,
+    `Unexpected NH3 pH: ${ph(ammonia)}`,
+  );
   assert.equal(tint(ammonia), "#ff339e");
 
   // Caffeine, Aspirin, Benzene, O2 and Au
@@ -591,7 +590,8 @@ test("all 18 equipment vessel types and 7 categories are complete", () => {
   for (const category of nonAllCategories) {
     const count =
       EQUIPMENT_ITEMS.filter((item) => item.category === category).length +
-      VESSEL_CATALOG.filter((spec) => spec.categories.includes(category)).length;
+      VESSEL_CATALOG.filter((spec) => spec.categories.includes(category))
+        .length;
     assert.ok(count > 0, `Category ${category} has no items`);
   }
 });
@@ -611,7 +611,10 @@ test("evaporation concentrates solution and precipitates CaSO4 above Ksp", () =>
   evaporate(sample, 79);
   bath(sample, 25);
   assert.equal(sample.ml, 20);
-  assert.ok(sample.q["CaSO₄_s"] > 0.2, `Expected CaSO4 precipitate, got ${sample.q["CaSO₄_s"]}`);
+  assert.ok(
+    sample.q["CaSO₄_s"] > 0.2,
+    `Expected CaSO4 precipitate, got ${sample.q["CaSO₄_s"]}`,
+  );
   assert.ok(Math.abs(sample.q.Ca + sample.q["CaSO₄_s"] - 0.3) < 1e-8);
 });
 
@@ -690,8 +693,13 @@ test("ph-conductivity avoids H+/OH- double-counting and reports Davies activity 
   const eq = aqueous(a);
   assert.ok(eq);
   assert.ok(Math.abs(eq.ionicStrength - 0.1) < 1e-6, `I=${eq.ionicStrength}`);
-  assert.ok(eq.activityPh > 1.0 && eq.activityPh < 1.2, `activityPh=${eq.activityPh}`);
-  assert.ok(daviesGamma(1, 0.1) < 0.85 && daviesGamma(2, 0.1) < daviesGamma(1, 0.1));
+  assert.ok(
+    eq.activityPh > 1.0 && eq.activityPh < 1.2,
+    `activityPh=${eq.activityPh}`,
+  );
+  assert.ok(
+    daviesGamma(1, 0.1) < 0.85 && daviesGamma(2, 0.1) < daviesGamma(1, 0.1),
+  );
   assert.match(iRow.value, /^0\.1 mol\/L$/);
   // 0.10 * (349.6 + 76.3) = 42.59 mS/cm
   const kappa = parseFloat(kRow.value);
@@ -789,7 +797,10 @@ test("polyprotic acids, NH4Cl hydrolysis, and freezing-point depression work qua
   nh4cl.q.NH4 = 10;
   nh4cl.q.Cl = 10;
   bath(nh4cl, 25);
-  assert.ok(Math.abs(ph(nh4cl) - 5.13) < 0.05, `Unexpected NH4Cl pH: ${ph(nh4cl)}`);
+  assert.ok(
+    Math.abs(ph(nh4cl) - 5.13) < 0.05,
+    `Unexpected NH4Cl pH: ${ph(nh4cl)}`,
+  );
 
   const brine = make();
   dose(brine, "H₂O", 50);
@@ -802,8 +813,12 @@ test("polyprotic acids, NH4Cl hydrolysis, and freezing-point depression work qua
 });
 
 test("van 't Hoff Ksp shifts in the thermodynamically correct direction with temperature", () => {
-  assert.ok(kspAtTemp("AgCl_s", 1.8e-10, 80) > kspAtTemp("AgCl_s", 1.8e-10, 25));
-  assert.ok(kspAtTemp("CaSO₄_s", 2.4e-5, 80) < kspAtTemp("CaSO₄_s", 2.4e-5, 25));
+  assert.ok(
+    kspAtTemp("AgCl_s", 1.8e-10, 80) > kspAtTemp("AgCl_s", 1.8e-10, 25),
+  );
+  assert.ok(
+    kspAtTemp("CaSO₄_s", 2.4e-5, 80) < kspAtTemp("CaSO₄_s", 2.4e-5, 25),
+  );
   assert.equal(kspAtTemp("AgCl_s", 1.8e-10, 25), 1.8e-10);
 });
 
@@ -822,7 +837,10 @@ test("biphasic extractPhase partitions aspirin into benzene while keeping NaCl a
   assert.equal(isBiphasic(sep), false);
   assert.equal(receiver.q.Na, undefined);
   assert.equal(receiver.q.Cl, undefined);
-  assert.ok(receiver.q["ref:C9H8O4"] > 0.9, `Expected aspirin in organic layer, got ${receiver.q["ref:C9H8O4"]}`);
+  assert.ok(
+    receiver.q["ref:C9H8O4"] > 0.9,
+    `Expected aspirin in organic layer, got ${receiver.q["ref:C9H8O4"]}`,
+  );
   assert.ok(sep.q.Na > 0.99 && sep.q.Cl > 0.99);
 });
 
@@ -836,13 +854,20 @@ test("upgraded instruments emit plots, ESI polarity filtering, M+2 clusters, opt
   add(sample, caffIdx, 2);
   add(sample, glucIdx, 5);
 
-  const msPos = analyzeWithInstrument("ms", sample, [sample], { msMode: "ESI+" });
-  const msNeg = analyzeWithInstrument("ms", sample, [sample], { msMode: "ESI-" });
+  const msPos = analyzeWithInstrument("ms", sample, [sample], {
+    msMode: "ESI+",
+  });
+  const msNeg = analyzeWithInstrument("ms", sample, [sample], {
+    msMode: "ESI-",
+  });
   assert.equal(msPos.plot?.kind, "sticks");
   assert.equal(msNeg.plot?.kind, "sticks");
   assert.ok(msPos.rows.some((r) => r.name.includes("Na⁺")));
   assert.ok(!msPos.rows.some((r) => r.name.includes("Cl⁻")));
-  assert.ok(msNeg.rows.some((r) => r.name.includes("³⁷Cl")), "Expected M+2 ³⁷Cl isotope peak");
+  assert.ok(
+    msNeg.rows.some((r) => r.name.includes("³⁷Cl")),
+    "Expected M+2 ³⁷Cl isotope peak",
+  );
 
   const uv = analyzeWithInstrument("uvvis", sample, [sample]);
   assert.equal(uv.plot?.kind, "curve");
@@ -857,7 +882,10 @@ test("upgraded instruments emit plots, ESI polarity filtering, M+2 clusters, opt
   assert.equal(hplc.plot?.kind, "curve");
 
   const polar = analyzeWithInstrument("melting-polarimeter", sample, [sample]);
-  assert.ok(polar.metrics[1].value.startsWith("+") && polar.metrics[1].value !== "+0.000°");
+  assert.ok(
+    polar.metrics[1].value.startsWith("+") &&
+      polar.metrics[1].value !== "+0.000°",
+  );
 
   // Safety checks on alkali metal, heavy metal, and actinide.
   const haz = make();
@@ -956,7 +984,13 @@ test("Arrhenius RK4 kinetics simulator accelerates with temp, catalyst, and micr
   assert.ok(kCat > k25 * 5);
   assert.ok(kMw > k25 * 2);
 
-  const sim = simulateKinetics({ reactionId: "saponification", tempC: 40, a0: 0.1, b0: 0.1, durationSec: 120 });
+  const sim = simulateKinetics({
+    reactionId: "saponification",
+    tempC: 40,
+    a0: 0.1,
+    b0: 0.1,
+    durationSec: 120,
+  });
   const aSeries = sim.series.find((s) => s.name === "EtOAc");
   const pSeries = sim.series.find((s) => s.name === "EtOH");
   assert.ok(aSeries && pSeries);
@@ -977,17 +1011,29 @@ test("deterministic unknown labs mask identity, reproduce from seed, and autogra
   assert.equal(tit1.items[0].mystery, true);
 
   const truth = Number(tit1.assignment.answer);
-  assert.equal(gradeUnknown(tit1.assignment, String(truth * 1.02)).passed, true);
-  assert.equal(gradeUnknown(tit1.assignment, String(truth * 1.15)).passed, false);
+  assert.equal(
+    gradeUnknown(tit1.assignment, String(truth * 1.02)).passed,
+    true,
+  );
+  assert.equal(
+    gradeUnknown(tit1.assignment, String(truth * 1.15)).passed,
+    false,
+  );
 
   const cat = createUnknownLab("cation", 777);
   assert.equal(cat.items[0].mystery, true);
-  assert.equal(gradeUnknown(cat.assignment, cat.assignment.answer).passed, true);
+  assert.equal(
+    gradeUnknown(cat.assignment, cat.assignment.answer).passed,
+    true,
+  );
   assert.equal(gradeUnknown(cat.assignment, "Wrong").passed, false);
 
   const org = createUnknownLab("organic", 999);
   assert.equal(org.items[0].mystery, true);
-  assert.equal(gradeUnknown(org.assignment, org.assignment.answer).passed, true);
+  assert.equal(
+    gradeUnknown(org.assignment, org.assignment.answer).passed,
+    true,
+  );
   assert.equal(gradeUnknown(org.assignment, "Not it").passed, false);
 });
 
@@ -995,11 +1041,133 @@ test("mystery vessels mask secret identities across XRD, rotavap, lyophilizer, a
   const org = createUnknownLab("organic", 999);
   const target = org.items[0];
   assert.equal(target.mystery, true);
-  for (const id of ["xrd", "rotavap", "lyophilizer", "schlenk-line", "glovebox", "autoclave", "desiccator", "retort-stand"]) {
+  for (const id of [
+    "xrd",
+    "rotavap",
+    "lyophilizer",
+    "schlenk-line",
+    "glovebox",
+    "autoclave",
+    "desiccator",
+    "retort-stand",
+  ]) {
     const rep = analyzeWithInstrument(id, target, org.items);
     const serialized = JSON.stringify(rep);
-    assert.ok(!/Caffeine|C₈H₁₀N₄O₂/i.test(serialized), `Spoiler leaked in ${id}: ${serialized}`);
+    assert.ok(
+      !/Caffeine|C₈H₁₀N₄O₂/i.test(serialized),
+      `Spoiler leaked in ${id}: ${serialized}`,
+    );
   }
 });
 
+test("coupled simultaneous equilibrium solver handles pH-dependent solubility, complexation, and Davies salt effect", () => {
+  // 1. CaCO3 dissolves far more at low pH than high pH.
+  const lowPh = solveCoupledEquilibrium({
+    ml: 100,
+    temp: 25,
+    q: { "CaCO₃_s": 1, H: 1.5, Cl: 1.5 },
+  });
+  const highPh = solveCoupledEquilibrium({
+    ml: 100,
+    temp: 25,
+    q: { "CaCO₃_s": 1, Na: 1, OH: 1 },
+  });
+  assert.equal(lowPh.converged, true);
+  assert.equal(highPh.converged, true);
+  assert.ok(lowPh.residual < 1e-9);
+  assert.ok(highPh.residual < 1e-9);
+  assert.ok(
+    lowPh.speciation.Ca > highPh.speciation.Ca * 10,
+    `Expected CaCO3 far more soluble at low pH: low=${lowPh.speciation.Ca}, high=${highPh.speciation.Ca}`,
+  );
 
+  // 2. AgCl dissolves in excess NH3 as Ag(NH3)2+.
+  const agNh3 = solveCoupledEquilibrium({
+    ml: 100,
+    temp: 25,
+    q: { AgCl_s: 0.5, "ref:NH3": 100 },
+  });
+  assert.equal(agNh3.converged, true);
+  assert.ok(agNh3.speciation["Ag(NH3)2"] > 0.45);
+  assert.ok(agNh3.solids["AgCl_s"] < 0.05);
+
+  // 3. Cu(OH)2 in excess NH3 converges with [Cu(NH3)4]2+ dominating free Cu2+.
+  const cuNh3 = solveCoupledEquilibrium({
+    ml: 100,
+    temp: 25,
+    q: { "Cu(OH)₂_s": 0.05, "ref:NH3": 100 },
+  });
+  assert.equal(
+    cuNh3.converged,
+    true,
+    `Cu(OH)2+NH3 did not converge: residual=${cuNh3.residual}`,
+  );
+  assert.ok(
+    cuNh3.speciation["Cu(NH3)4"] > (cuNh3.speciation.Cu || 0) * 1e6,
+    `Expected [Cu(NH3)4]2+ to dominate free Cu2+: complex=${cuNh3.speciation["Cu(NH3)4"]}, free=${cuNh3.speciation.Cu}`,
+  );
+
+  // 4. Davies ionic strength salt effect increases CaSO4 solubility in 0.2 M NaCl vs pure water.
+  const pureCaSO4 = solveCoupledEquilibrium(
+    { ml: 100, temp: 25, q: { "CaSO₄_s": 5 } },
+    { useActivities: true },
+  );
+  const saltyCaSO4 = solveCoupledEquilibrium(
+    { ml: 100, temp: 25, q: { "CaSO₄_s": 5, Na: 20, Cl: 20 } },
+    { useActivities: true },
+  );
+  assert.ok(
+    saltyCaSO4.speciation.Ca > pureCaSO4.speciation.Ca,
+    `Expected Davies salt effect to raise CaSO4 solubility: salt=${saltyCaSO4.speciation.Ca}, pure=${pureCaSO4.speciation.Ca}`,
+  );
+});
+
+test("coupled bench kinetics defers slow reactions in timed mode and integrates progressively via RK4", () => {
+  const v = make();
+  const idxHac = library.findIndex((r) => r[1] === "Acetic acid");
+  const idxEtOH = library.findIndex((r) => r[1] === "Ethanol");
+  const idxHcl = library.findIndex((r) => r[0] === "HCl");
+
+  add(v, idxHac, 20, { deferSlowKinetics: true });
+  add(v, idxEtOH, 10, { deferSlowKinetics: true });
+  add(v, idxHcl, 5, { deferSlowKinetics: true });
+  bath(v, 70, false, { deferSlowKinetics: true });
+
+  assert.equal(v.q["ref:CH3COOC2H5"] ?? 0, 0);
+  assert.ok(v.notes.some((n) => /Timed kinetics/i.test(n)));
+  const totalAcStart = (v.q.HAc || 0) + (v.q["ref:CH3COOC2H5"] || 0);
+
+  stepBenchKinetics(v, 5);
+  const ester5 = v.q["ref:CH3COOC2H5"] || 0;
+  assert.ok(
+    ester5 > 0,
+    `Expected progressive ester formation after 5 s, got ${ester5}`,
+  );
+
+  stepBenchKinetics(v, 30);
+  const ester35 = v.q["ref:CH3COOC2H5"] || 0;
+  assert.ok(
+    ester35 >= ester5,
+    `Expected ester to increase monotonically: 5s=${ester5}, 35s=${ester35}`,
+  );
+  assert.ok(
+    Math.abs((v.q.HAc || 0) + ester35 - totalAcStart) < 1e-6,
+    "Acetate mass balance violated during esterification kinetics",
+  );
+
+  // H2O2 decomposition with Fe3+ catalyst evolves more O2 than uncatalysed.
+  const idxH2O2 = library.findIndex((r) => r[0] === "H₂O₂");
+  const uncatalysed = make();
+  add(uncatalysed, idxH2O2, 50, { deferSlowKinetics: true });
+  const catalysed = make();
+  add(catalysed, idxH2O2, 50, { deferSlowKinetics: true });
+  catalysed.q.Fe3 = 0.5;
+  catalysed.q.Cl = 1.5;
+
+  stepBenchKinetics(uncatalysed, 60);
+  stepBenchKinetics(catalysed, 60);
+  assert.ok(
+    catalysed.gas > uncatalysed.gas,
+    `Expected Fe3+-catalysed H2O2 to evolve more O2: cat=${catalysed.gas}, uncat=${uncatalysed.gas}`,
+  );
+});
