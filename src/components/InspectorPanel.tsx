@@ -54,8 +54,9 @@ export function VesselStats({
           </strong>
         </div>
       </div>
-      {(vessel.atmosphere !== "air" || biphasic) && (
+      {(vessel.atmosphere !== "air" || biphasic || vessel.mystery) && (
         <div className="badge-meta">
+          {vessel.mystery && <span>Mystery unknown</span>}
           {vessel.atmosphere !== "air" && (
             <span>{vessel.atmosphere === "N2" ? "N₂" : "Ar"} atmosphere</span>
           )}
@@ -81,29 +82,38 @@ export function VesselStats({
         <span>14</span>
       </div>
       <h4>Contents</h4>
-      {vessel.ml > 0 && (
-        <button className="line" onClick={() => onOpenGraph("H2O")}>
-          <i style={{ background: "#aad9fd" }} />
-          {vessel.frozen ? "Ice" : "Water"} <small>Solvent</small>
-        </button>
+      {vessel.mystery ? (
+        <p>
+          Mystery sample — analyse with reagents, pH meter, NMR, FTIR, UV-Vis,
+          or MS.
+        </p>
+      ) : (
+        <>
+          {vessel.ml > 0 && (
+            <button className="line" onClick={() => onOpenGraph("H2O")}>
+              <i style={{ background: "#aad9fd" }} />
+              {vessel.frozen ? "Ice" : "Water"} <small>Solvent</small>
+            </button>
+          )}
+          {entries.map(([id, amount]) => (
+            <button
+              className="line"
+              title={
+                vessel.ml && !id.endsWith("_s")
+                  ? fmt(amount / vessel.ml) + " mol/L"
+                  : nameOf(id)
+              }
+              key={id}
+              disabled={!records.has(id)}
+              onClick={() => onOpenGraph(id)}
+            >
+              <i style={{ background: sampleTint }} />
+              {nameOf(id)} <small>{fmt(amount)} mmol</small>
+            </button>
+          ))}
+          {!entries.length && !vessel.ml && <p>Empty vessel</p>}
+        </>
       )}
-      {entries.map(([id, amount]) => (
-        <button
-          className="line"
-          title={
-            vessel.ml && !id.endsWith("_s")
-              ? fmt(amount / vessel.ml) + " mol/L"
-              : nameOf(id)
-          }
-          key={id}
-          disabled={!records.has(id)}
-          onClick={() => onOpenGraph(id)}
-        >
-          <i style={{ background: sampleTint }} />
-          {nameOf(id)} <small>{fmt(amount)} mmol</small>
-        </button>
-      ))}
-      {!entries.length && !vessel.ml && <p>Empty vessel</p>}
     </>
   );
 }

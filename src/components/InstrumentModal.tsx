@@ -173,9 +173,11 @@ export function InstrumentModal({
   );
   const [solventName, setSolventName] = useState("Ethanol");
   const [msMode, setMsMode] = useState<"ESI+" | "ESI-">("ESI+");
+  const [nmrNucleus, setNmrNucleus] = useState<"1H" | "13C">("1H");
 
   const report = analyzeWithInstrument(instrumentId, selectedVessel, lab.items, {
     msMode,
+    nmrNucleus,
   });
 
   return (
@@ -191,6 +193,20 @@ export function InstrumentModal({
               onClick={() => setMsMode(mode)}
             >
               {mode === "ESI+" ? "ESI+ (cations)" : "ESI− (anions)"}
+            </button>
+          ))}
+        </div>
+      )}
+      {instrumentId === "nmr" && (
+        <div className="ms-mode" role="group" aria-label="NMR nucleus">
+          {(["1H", "13C"] as const).map((nuc) => (
+            <button
+              key={nuc}
+              type="button"
+              className={nmrNucleus === nuc ? "chosen" : ""}
+              onClick={() => setNmrNucleus(nuc)}
+            >
+              {nuc === "1H" ? "¹H NMR (400 MHz)" : "¹³C NMR (100 MHz)"}
             </button>
           ))}
         </div>
@@ -432,7 +448,7 @@ export function InstrumentModal({
           <Download />
           Export JSON
         </button>
-        {["nmr", "ftir", "ms"].includes(instrumentId) && (
+        {["nmr", "ftir", "ms"].includes(instrumentId) && !selectedVessel.mystery && (
           <button type="button" onClick={() => onOpenGraph("stock:CuSO₄")}>
             <Network />
             Open ChemGraph

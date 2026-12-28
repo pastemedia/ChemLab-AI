@@ -10,6 +10,7 @@ import {
 import { aqueous } from "./equilibrium.ts";
 import { ChemGraph as G, records } from "./graph.ts";
 import { EQUIPMENT_ITEMS } from "./equipment.ts";
+import { simulateNmrSpectrum } from "./nmr.ts";
 
 export type InstrumentMetric = { label: string; value: string };
 export type InstrumentRow = { name: string; detail: string; value: string };
@@ -27,6 +28,7 @@ export type InstrumentPlot = {
 };
 export type InstrumentOptions = {
   msMode?: "ESI+" | "ESI-";
+  nmrNucleus?: "1H" | "13C";
 };
 
 export type InstrumentReport = {
@@ -302,28 +304,33 @@ export function analyzeWithInstrument(
       `${meta.name} on ${vessel.label} · ${metrics.map((m) => `${m.label}: ${m.value}`).join(", ")}`,
   });
 
+  const maskName = (id: string, label: string) =>
+    vessel.mystery ? label : nameOf(id);
+
   if (instrumentId === "ms") {
     const mode = options.msMode ?? "ESI+";
     const peaks: { name: string; mz: number; amount: number; label: string }[] = [];
+    let ionIdx = 1;
 
     for (const [id, amount] of entries) {
       const entry = records.get(id);
       if (!entry) continue;
       const charge = entry.charge ?? 0;
       const mono = monoisotopicMassOf(id);
+      const displayName = maskName(id, `Ion ${ionIdx++}`);
 
       if (mode === "ESI+") {
         if (charge < 0) continue;
         const z = charge > 0 ? charge : 1;
         const mz = charge > 0 ? mono / z : mono + 1.007276;
-        const tag = charge > 0 ? `${nameOf(id)} (z=+${charge})` : `${nameOf(id)} [M+H]⁺`;
-        peaks.push({ name: tag, mz, amount, label: `${nameOf(id)}` });
+        const tag = charge > 0 ? `${displayName} (z=+${charge})` : `${displayName} [M+H]⁺`;
+        peaks.push({ name: tag, mz, amount, label: displayName });
       } else {
         if (charge > 0) continue;
         const z = charge < 0 ? Math.abs(charge) : 1;
         const mz = charge < 0 ? mono / z : Math.max(0.5, mono - 1.007276);
-        const tag = charge < 0 ? `${nameOf(id)} (z=-${z})` : `${nameOf(id)} [M-H]⁻`;
-        peaks.push({ name: tag, mz, amount, label: `${nameOf(id)}` });
+        const tag = charge < 0 ? `${displayName} (z=-${z})` : `${displayName} [M-H]⁻`;
+        peaks.push({ name: tag, mz, amount, label: displayName });
       }
 
       // Add first-order M+2 isotope peak for Cl, Br, Cu, Ag.
@@ -338,7 +345,7 @@ export function analyzeWithInstrument(
                 ? mono + 1.007276
                 : Math.max(0.5, mono - 1.007276);
           peaks.push({
-            name: `${nameOf(id)} [M+2] (${iso.label})`,
+            name: vessel.mystery ? `${displayName} [M+2]` : `${displayName} [M+2] (${iso.label})`,
             mz: baseMz + iso.delta / z,
             amount: amount * Math.min(1.5, iso.ratio * count),
             label: "M+2",
@@ -411,41 +418,28 @@ export function analyzeWithInstrument(
   }
 
   if (instrumentId === "nmr") {
-    const rows = entries.map(([id, amount]) => {
-      const counts = records.get(id)?.counts ?? {};
-      const nuclei = [
-        counts.H ? `¹H×${counts.H}` : "",
-        counts.C ? `¹³C×${counts.C}` : "",
-        counts.F ? `¹⁹F×${counts.F}` : "",
-        counts.P ? `³¹P×${counts.P}` : "",
-        counts.N ? `¹⁵N×${counts.N}` : "",
-      ]
-        .filter(Boolean)
-        .join(", ");
-      const active = Boolean(nuclei);
-      return {
-        name: nameOf(id),
-        detail: active ? `Active nuclei: ${nuclei}` : "No common organic NMR nuclei",
-        value: active ? `${fmt(amount)} mmol` : "Silent",
-      };
-    });
-    const activeCount = rows.filter((r) => r.value !== "Silent").length;
+    const nucleus = options.nmrNucleus ?? "1H";
+    const sim = simulateNmrSpectrum(vessel, nucleus);
     return report(
       [
-        { label: "NMR-active species", value: String(activeCount) },
-        { label: "Solvent", value: waterMl > 0 ? "H₂O (D₂O locked)" : vessel.ml > 0 ? "Organic (CDCl₃ ref)" : "None (solid)" },
-        { label: "Field", value: "400 MHz (ref)" },
+        { label: "Nucleus / field", value: nucleus === "1H" ? "¹H (400 MHz)" : "¹³C (100 MHz)" },
+        { label: "Signals", value: String(sim.rows[0]?.value === "—" ? 0 : sim.rows.length) },
+        { label: "Solvent", value: waterMl > 0 ? "D₂O lock" : vessel.ml > 0 ? "CDCl₃ ref" : "Solid" },
       ],
-      rows,
+      sim.rows,
       [
-        "Shows NMR-active nucleus counts per species. Chemical shifts (ppm) and J-couplings require molecular structure data in ChemGraph → Structure.",
+        nucleus === "1H"
+          ? "Simulated ¹H chemical shifts (δ ppm) with Pascal multiplet splitting (s, d, t, q, sept) at 400 MHz."
+          : "Simulated ¹³C{¹H} decoupled singlet chemical shifts (δ ppm) at 100 MHz.",
       ],
+      sim.plot,
     );
   }
 
   if (instrumentId === "hplc") {
     const totalDissolved = dissolvedEntries.reduce((sum, [, n]) => sum + n, 0);
     const chromPeaks: { name: string; tr: number; pct: number; mg: number; conc: number }[] = [];
+    let hplcIdx = 1;
     for (const [id, amount] of dissolvedEntries) {
       const entry = records.get(id);
       const isCharged = (entry?.charge ?? 0) !== 0;
@@ -454,7 +448,7 @@ export function analyzeWithInstrument(
       const conc = vessel.ml ? amount / vessel.ml : 0;
       const mg = speciesMassGrams(id, amount) * 1000;
       const pct = totalDissolved ? (amount / totalDissolved) * 100 : 0;
-      chromPeaks.push({ name: nameOf(id), tr, pct, mg, conc });
+      chromPeaks.push({ name: maskName(id, `Peak ${hplcIdx++}`), tr, pct, mg, conc });
     }
     chromPeaks.sort((a, b) => a.tr - b.tr);
 
@@ -500,6 +494,7 @@ export function analyzeWithInstrument(
 
   if (instrumentId === "gc") {
     const gcPeaks: { name: string; tr: number; amount: number; bpText: string }[] = [];
+    let gcIdx = 1;
     const rows = entries.map(([id, amount]) => {
       const entry = records.get(id);
       const isGas =
@@ -511,16 +506,17 @@ export function analyzeWithInstrument(
       const isVolatile = isGas || VOLATILE_ORGS.has(id) || Boolean(prop?.volatile);
       const bp = isGas ? -50 : prop?.bp ?? 110;
       const tr = isGas ? 1.1 : clamp(1.8 + (bp - 30) * 0.04, 1.8, 12);
+      const displayName = maskName(id, `Peak ${gcIdx++}`);
       if (isVolatile) {
         gcPeaks.push({
-          name: nameOf(id),
+          name: displayName,
           tr,
           amount,
           bpText: isGas ? "gas" : `bp ${bp} °C`,
         });
       }
       return {
-        name: nameOf(id),
+        name: displayName,
         detail: isVolatile
           ? `${isGas ? "Gas" : `bp ${bp} °C`} · tR ≈ ${tr.toFixed(2)} min`
           : "Non-volatile · stays in liner",
@@ -593,9 +589,12 @@ export function analyzeWithInstrument(
       vessel.q["Zn(OH)4"] ||
       vessel.q["ref:C2H5OH"] ||
       vessel.q["ref:CH3OH"] ||
+      vessel.q["ref:C3H8O"] ||
       vessel.q["ref:C3H8O3"] ||
       vessel.q["ref:C6H12O6"] ||
-      vessel.q["ref:C12H22O11"]
+      vessel.q["ref:C12H22O11"] ||
+      vessel.q["ref:C7H6O3"] ||
+      vessel.q["ref:C7H6O2"]
     ) {
       addBand("O–H stretch", "Water / hydroxide / alcohol", "3200–3600 cm⁻¹", 3400, 72, 160);
     }
@@ -603,12 +602,21 @@ export function analyzeWithInstrument(
       vessel.q.HAc ||
       vessel.q.Ac ||
       keys.some((id) =>
-        ["ref:C3H6O", "ref:C9H8O4", "ref:C8H10N4O2", "ref:C6H8O7", "ref:C2H2O4", "ref:C3H6O3", "ref:CH4N2O"].includes(id),
+        [
+          "ref:C3H6O", "ref:C9H8O4", "ref:C8H10N4O2", "ref:C6H8O7",
+          "ref:C2H2O4", "ref:C3H6O3", "ref:CH4N2O",
+          "ref:CH3COOC2H5", "ref:C7H6O3", "ref:C4H6O3", "ref:C7H6O2", "ref:C2H4O",
+          "Benzoate", "Salicylate",
+        ].includes(id),
       )
     ) {
       addBand("C=O stretch", "Carbonyl / acid / ester / amide", "1680–1750 cm⁻¹", 1715, 78, 38);
     }
-    if (keys.some((id) => ["ref:C6H6", "ref:C9H8O4", "ref:C8H11N", "ref:C8H10N4O2"].includes(id))) {
+    if (
+      keys.some((id) =>
+        ["ref:C6H6", "ref:C9H8O4", "ref:C8H11N", "ref:C8H10N4O2", "ref:C7H6O3", "ref:C7H6O2", "Benzoate", "Salicylate"].includes(id),
+      )
+    ) {
       addBand("Aromatic C=C stretch", "Conjugated / phenyl ring", "1450–1600 cm⁻¹", 1525, 48, 42);
     }
     if (vessel.q.CO3 || vessel.q.HCO3 || keys.some((id) => id.includes("CO₃"))) {
@@ -684,7 +692,10 @@ export function analyzeWithInstrument(
       { id: "ref:C6H6", label: "Benzene (π→π*)", lambda: 254, epsilon: 204, width: 14, active: Boolean(vessel.q["ref:C6H6"]) },
       { id: "ref:C8H10N4O2", label: "Caffeine (UV)", lambda: 273, epsilon: 9700, width: 16, active: Boolean(vessel.q["ref:C8H10N4O2"]) },
       { id: "ref:C9H8O4", label: "Aspirin (UV)", lambda: 275, epsilon: 1200, width: 16, active: Boolean(vessel.q["ref:C9H8O4"]) },
+      { id: "ref:C7H6O3", label: "Salicylic acid (UV)", lambda: 303, epsilon: 3600, width: 18, active: Boolean(vessel.q["ref:C7H6O3"]) },
+      { id: "ref:C7H6O2", label: "Benzoic acid (UV)", lambda: 228, epsilon: 11000, width: 14, active: Boolean(vessel.q["ref:C7H6O2"]) },
       { id: "ref:C3H6O", label: "Acetone (n→π*)", lambda: 280, epsilon: 15, width: 18, active: Boolean(vessel.q["ref:C3H6O"]) },
+      { id: "ref:C2H4O", label: "Acetaldehyde (n→π*)", lambda: 290, epsilon: 15, width: 18, active: Boolean(vessel.q["ref:C2H4O"]) },
       { id: "ref:C8H11N", label: "Phenethylamine (UV)", lambda: 258, epsilon: 200, width: 14, active: Boolean(vessel.q["ref:C8H11N"]) },
       { id: "NO3", label: "NO₃⁻ (UV)", lambda: 302, epsilon: 7.2, width: 18, active: Boolean(vessel.q.NO3) },
       { id: "I", label: "I⁻ (charge-transfer UV)", lambda: 226, epsilon: 13000, width: 14, active: Boolean(vessel.q.I) },
@@ -705,9 +716,11 @@ export function analyzeWithInstrument(
         : [];
 
     const hasSaturation = activePeaks.some((p) => p.saturated);
-    const rows: InstrumentRow[] = activePeaks.map((c) => ({
-      name: c.label,
-      detail: `λ_max ${c.lambda} nm · ε ≈ ${c.epsilon} M⁻¹cm⁻¹`,
+    const rows: InstrumentRow[] = activePeaks.map((c, index) => ({
+      name: vessel.mystery ? `Absorbance band ${index + 1}` : c.label,
+      detail: vessel.mystery
+        ? `λ_max ${c.lambda} nm`
+        : `λ_max ${c.lambda} nm · ε ≈ ${c.epsilon} M⁻¹cm⁻¹`,
       value: c.saturated
         ? `> 3.000 (saturated)`
         : `A = ${fmt(c.absorbance, 3)} (${fmt(c.transmittance, 1)}% T)`,
@@ -857,13 +870,13 @@ export function analyzeWithInstrument(
   if (instrumentId === "aas-icpms") {
     const rows = entries
       .filter(([id]) => isMetalSpecies(id))
-      .map(([id, amount]) => {
+      .map(([id, amount], idx) => {
         const grams = speciesMassGrams(id, amount);
         const mg = grams * 1000;
         const ppm = vessel.ml > 0 ? mg / (vessel.ml / 1000) : 0;
         const ppb = ppm * 1000;
         return {
-          name: nameOf(id),
+          name: maskName(id, `Metal analyte ${idx + 1}`),
           detail:
             vessel.ml > 0 && !isSolidPhase(id)
               ? `${fmt(ppm, 2)} mg/L (ppm) · ${fmt(ppb, 1)} ppb`
@@ -894,7 +907,7 @@ export function analyzeWithInstrument(
 
   if (instrumentId === "melting-polarimeter") {
     let totalRotation = 0;
-    const rows = entries.map(([id, amount]) => {
+    const rows = entries.map(([id, amount], idx) => {
       const entry = records.get(id);
       const mp = entry?.properties["Melting point"] || entry?.properties["Form at 25 °C"] || "See ChemGraph";
       const alphaD = SPECIFIC_ROTATION[id];
@@ -908,7 +921,7 @@ export function analyzeWithInstrument(
         value = `[α]D ${alphaD > 0 ? "+" : ""}${alphaD}°`;
       }
       return {
-        name: nameOf(id),
+        name: maskName(id, `Component ${idx + 1}`),
         detail: `State/MP: ${mp}`,
         value,
       };
@@ -975,14 +988,16 @@ export function analyzeWithInstrument(
         detail: `${solidEntries.length} solid phase(s)`,
         value: `${(solidG * 1000).toFixed(2)} mg`,
       },
-      ...entries.map(([id, amount]) => {
-        const g = speciesMassGrams(id, amount);
-        return {
-          name: `  · ${nameOf(id)}`,
-          detail: `${fmt(amount)} mmol`,
-          value: g < 0.001 ? `${(g * 1e6).toFixed(1)} µg` : `${(g * 1000).toFixed(2)} mg`,
-        };
-      }),
+      ...(vessel.mystery
+        ? []
+        : entries.map(([id, amount]) => {
+            const g = speciesMassGrams(id, amount);
+            return {
+              name: `  · ${nameOf(id)}`,
+              detail: `${fmt(amount)} mmol`,
+              value: g < 0.001 ? `${(g * 1e6).toFixed(1)} µg` : `${(g * 1000).toFixed(2)} mg`,
+            };
+          })),
     ];
     return report(
       [
@@ -1112,12 +1127,12 @@ export function analyzeWithInstrument(
   }
 
   if (instrumentId === "tlc") {
-    const tlcRows = entries.map(([id]) => {
+    const tlcRows = entries.map(([id], idx) => {
       const charge = records.get(id)?.charge ?? 0;
       const logP = ORGANIC_LOGP[id] ?? (id.startsWith("ref:") ? -0.5 : -4);
       const rf = charge !== 0 || isSolidPhase(id) ? 0.0 : clamp(0.45 + logP * 0.14, 0.05, 0.92);
       return {
-        name: nameOf(id),
+        name: maskName(id, `Spot ${idx + 1}`),
         detail: rf === 0 ? "Stays at baseline (polar/ionic/solid)" : `Normal-phase silica (log P ≈ ${logP.toFixed(2)})`,
         value: `Rf ≈ ${rf.toFixed(2)}`,
       };

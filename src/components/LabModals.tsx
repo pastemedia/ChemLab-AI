@@ -1,5 +1,5 @@
-import React, { useEffect, useRef } from "react";
-import { ArrowRight, Download, Network, Printer, Save, X } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import { ArrowRight, Copy, Download, Network, Printer, Save, X } from "lucide-react";
 import {
   add,
   bath,
@@ -19,10 +19,12 @@ import {
 import { persist, start, type Lab } from "../data.ts";
 import { stockIds } from "../graph.ts";
 import { EQUIPMENT_ITEMS } from "../equipment.ts";
+import { createUnknownLab, gradeUnknown, type UnknownMode } from "../unknowns.ts";
 import type { Action } from "../effects.ts";
 import { Assistant } from "./Assistant.tsx";
 import { Explorer } from "./Explorer.tsx";
 import { InstrumentModal } from "./InstrumentModal.tsx";
+import { KineticsModal } from "./KineticsModal.tsx";
 import {
   LabLog,
   ReactionResults,
@@ -60,6 +62,8 @@ const WIDE_MODALS = new Set([
   "ChemGraph",
   "Lab tutor",
   "Instrument",
+  "Kinetics",
+  "Challenges",
 ]);
 
 export function LabModals({
@@ -133,11 +137,17 @@ export function LabModals({
   ) => string;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const [unknownAnswer, setUnknownAnswer] = useState("");
+  const [unknownSeedInput, setUnknownSeedInput] = useState("");
 
   useEffect(() => {
     if (modal) dialogRef.current?.showModal();
     else dialogRef.current?.close();
   }, [modal]);
+
+  useEffect(() => {
+    setUnknownAnswer(lab.assignment?.choices?.[0] ?? "");
+  }, [lab.assignment?.mode, lab.assignment?.seed]);
 
   const selectedReagent = library[reagentIndex];
   const isSolidReagent = solid(reagentIndex);
@@ -150,7 +160,9 @@ export function LabModals({
     modal === "Instrument"
       ? (EQUIPMENT_ITEMS.find((item) => item.id === activeInstrumentId)?.name ??
         "Instrument")
-      : modal;
+      : modal === "Kinetics"
+        ? "Kinetics & Rate Simulator"
+        : modal;
 
   const quickPresets =
     modal === "Heat"
@@ -190,6 +202,14 @@ export function LabModals({
             onPlayEffect={onPlayEffect}
             onStopEffects={onStopEffects}
             onShowToast={onShowToast}
+          />
+        )}
+
+        {modal === "Kinetics" && (
+          <KineticsModal
+            key={selectedVessel.id}
+            selectedVessel={selectedVessel}
+            onRecord={(summary) => onEditLab(() => summary)}
           />
         )}
 
@@ -686,9 +706,11 @@ export function LabModals({
                   pH {ph(item)?.toFixed(1) ?? "—"}
                 </b>
                 <p>
-                  {Object.entries(item.q)
-                    .map(([id, amount]) => nameOf(id) + " " + fmt(amount) + " mmol")
-                    .join(", ")}
+                  {item.mystery
+                    ? "Mystery sample (hidden until revealed)"
+                    : Object.entries(item.q)
+                        .map(([id, amount]) => nameOf(id) + " " + fmt(amount) + " mmol")
+                        .join(", ")}
                 </p>
                 <ReactionResults vessel={item} onOpenGraph={onOpenGraph} />
               </article>
@@ -700,6 +722,137 @@ export function LabModals({
 
         {modal === "Challenges" && (
           <>
+            <section className="unknown-panel">
+              <h3>Autograded Unknown Labs</h3>
+              <p>
+                Launch a deterministic randomised mystery lab. Share the link so
+                every student receives the exact same unknown seed.
+              </p>
+              <div className="quick export-row">
+                {(
+                  [
+                    ["titration", "Unknown Acid Titration"],
+                    ["cation", "Qualitative Cation ID"],
+                    ["organic", "Unknown Organic ID"],
+                  ] as [UnknownMode, string][]
+                ).map(([mode, label]) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    onClick={() => {
+                      const parsed = Number(unknownSeedInput.trim());
+                      const seed =
+                        Number.isInteger(parsed) && parsed > 0
+                          ? parsed
+                          : undefined;
+                      const nextLab = createUnknownLab(mode, seed);
+                      onCommit(nextLab);
+                      onRestoreLab(nextLab);
+                      onShowToast(`Started ${label} (seed #${nextLab.assignment?.seed})`);
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+                <input
+                  aria-label="Optional seed"
+                  placeholder="Seed (optional)"
+                  value={unknownSeedInput}
+                  onChange={(event) => setUnknownSeedInput(event.target.value)}
+                  style={{ maxWidth: 140 }}
+                />
+              </div>
+
+              {lab.assignment && (() => {
+                const assignment = lab.assignment;
+                const shareUrl = `${window.location.origin}${window.location.pathname}?unknown=${assignment.mode}&seed=${assignment.seed}`;
+                return (
+                  <div className="unknown-active">
+                    <p>
+                      <b>Active:</b> {assignment.prompt}
+                    </p>
+                    <form
+                      className="unknown-form"
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        const graded = gradeUnknown(assignment, unknownAnswer);
+                        onSetLab({
+                          ...lab,
+                          assignment: graded,
+                          log: [
+                            `${graded.passed ? "✓" : "✗"} ${lab.challenge} (${graded.submitted})`,
+                            ...lab.log,
+                          ],
+                        });
+                      }}
+                    >
+                      {assignment.mode === "titration" ? (
+                        <input
+                          aria-label="Submitted molarity (mol/L)"
+                          type="number"
+                          step="any"
+                          min="0.001"
+                          placeholder="Enter mol/L (e.g. 0.1120)"
+                          value={unknownAnswer}
+                          onChange={(event) => setUnknownAnswer(event.target.value)}
+                          required
+                        />
+                      ) : (
+                        <select
+                          aria-label="Identify unknown"
+                          value={unknownAnswer}
+                          onChange={(event) => setUnknownAnswer(event.target.value)}
+                        >
+                          {(assignment.choices ?? []).map((choice) => (
+                            <option key={choice} value={choice}>
+                              {choice}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                      <button className="primary" type="submit">
+                        Submit answer
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onSetLab({
+                            ...lab,
+                            items: lab.items.map((item) => ({
+                              ...item,
+                              mystery: false,
+                            })),
+                          });
+                          onShowToast(`Revealed: ${assignment.answer}${assignment.unit ? " " + assignment.unit : ""}`);
+                        }}
+                      >
+                        Reveal sample
+                      </button>
+                    </form>
+                    {assignment.graded && assignment.feedback && (
+                      <p className={assignment.passed ? "grade-pass" : "grade-fail"}>
+                        {assignment.feedback}
+                      </p>
+                    )}
+                    <div className="share-url">
+                      <code>{shareUrl}</code>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(shareUrl).catch(() => {});
+                          onShowToast("Assignment link copied");
+                        }}
+                      >
+                        <Copy size={14} />
+                        Copy link
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
+            </section>
+
+            <h3>Guided Sandbox Challenges</h3>
             <p>Pick an optional goal. Your current bench stays in place.</p>
             {CHALLENGES.map(([title, description, hint]) => (
               <article key={title}>

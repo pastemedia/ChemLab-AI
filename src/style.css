@@ -1288,11 +1288,114 @@ button.line {
 .export-row {
   flex-wrap: wrap;
 }
+.kinetics-controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 14px;
+  margin: 12px 0;
+  font-size: 13px;
+}
+.kinetics-controls label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: #464665;
+}
+.kinetics-controls label.check {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+.kinetics-controls input[type="checkbox"] {
+  width: auto;
+  margin: 0;
+}
+.kinetics-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 6px 8px 2px;
+  font-size: 12px;
+  color: #454563;
+}
+.kinetics-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.kinetics-legend i {
+  display: inline-block;
+  width: 10px;
+  height: 3px;
+  border-radius: 2px;
+}
+.unknown-panel {
+  background: #f6f4ff;
+  border: 1px solid #e1dbfb;
+  border-radius: 14px;
+  padding: 14px;
+  margin: 12px 0 18px;
+}
+.unknown-panel h3 {
+  margin: 0 0 6px;
+}
+.unknown-form {
+  display: flex;
+  gap: 8px;
+  margin: 10px 0;
+}
+.unknown-form input,
+.unknown-form select {
+  flex: 1;
+  min-width: 0;
+}
+.unknown-form button.primary {
+  width: auto;
+  margin: 0;
+  white-space: nowrap;
+}
+.share-url {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 12px;
+  margin-top: 8px;
+}
+.share-url code {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: white;
+  border: 1px solid #e1dbfb;
+  border-radius: 8px;
+  padding: 6px 8px;
+  color: #4c359d;
+}
+.grade-pass {
+  background: #e9fbf3;
+  color: #0e6f46;
+  border-radius: 10px;
+  padding: 8px 12px;
+  font-size: 13px;
+  font-weight: 560;
+}
+.grade-fail {
+  background: #fff0f0;
+  color: #9e2a2b;
+  border-radius: 10px;
+  padding: 8px 12px;
+  font-size: 13px;
+  font-weight: 560;
+}
 @media (max-width: 640px) {
-  .instrument-metrics {
+  .instrument-metrics,
+  .kinetics-controls {
     grid-template-columns: 1fr;
   }
-  .instrument-action {
+  .instrument-action,
+  .unknown-form {
     flex-direction: column;
     align-items: stretch;
   }

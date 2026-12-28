@@ -33,6 +33,14 @@ import {
   VESSEL_CATALOG,
 } from "../src/equipment.ts";
 import { analyzeWithInstrument } from "../src/instruments.ts";
+import { simulateNmrSpectrum } from "../src/nmr.ts";
+import {
+  detectKineticsReaction,
+  KINETICS_REACTIONS,
+  rateConstant,
+  simulateKinetics,
+} from "../src/kinetics.ts";
+import { createUnknownLab, gradeUnknown } from "../src/unknowns.ts";
 import { classify, explainSample, predict } from "../src/tutor.ts";
 import {
   createMemoTool,
@@ -861,4 +869,126 @@ test("upgraded instruments emit plots, ESI polarity filtering, M+2 clusters, opt
   assert.match(waste.rows[0].detail, /Radioactive/);
   assert.match(emerg.metrics[0].value, /Class D/);
 });
+
+test("organic synthesis pathways conserve atoms and yield expected products", () => {
+  // 1. Fischer Esterification (AcOH + EtOH + H+ at 70 °C -> ~67% EtOAc)
+  const ester = make();
+  dose(ester, "H₂O", 10);
+  dose(ester, "HCl", 5);
+  ester.q.HAc = 10;
+  ester.q["ref:C2H5OH"] = 10;
+  bath(ester, 70);
+  assert.ok(Math.abs(ester.q["ref:CH3COOC2H5"] - 6.7) < 0.05);
+  assert.ok(Math.abs(ester.q.HAc - 3.3) < 0.05);
+
+  // 2. Aspirin synthesis (Salicylic acid + Acetic anhydride + H+ at 60 °C)
+  const asp = make();
+  asp.ml = 20;
+  asp.q.H = 0.5;
+  asp.q.Cl = 0.5;
+  asp.q["ref:C7H6O3"] = 5;
+  asp.q["ref:C4H6O3"] = 5;
+  bath(asp, 60);
+  assert.ok(Math.abs(asp.q["ref:C9H8O4"] - 5) < 1e-6);
+  assert.ok(Math.abs(asp.q.HAc - 5) < 1e-6);
+
+  // 3. Ester saponification (EtOAc + NaOH at 65 °C -> Ac- + EtOH)
+  const sap = make();
+  dose(sap, "NaOH", 50); // 5 mmol OH-
+  sap.q["ref:CH3COOC2H5"] = 5;
+  bath(sap, 65);
+  assert.equal(sap.q["ref:CH3COOC2H5"], undefined);
+  assert.ok(Math.abs(sap.q.Ac - 5) < 1e-6);
+  assert.ok(Math.abs(sap.q["ref:C2H5OH"] - 5) < 1e-6);
+
+  // 4. Benzoic acid-base extraction workup
+  const ba = make();
+  dose(ba, "NaOH", 20); // 2 mmol OH-
+  ba.q["ref:C7H6O2"] = 2;
+  bath(ba, 25);
+  assert.ok(Math.abs(ba.q.Benzoate - 2) < 1e-6);
+  dose(ba, "HCl", 20);
+  assert.ok(Math.abs(ba.q["ref:C7H6O2"] - 2) < 1e-6);
+
+  // 5. Peroxide oxidation of Ethanol & Isopropanol at 60 °C
+  const ox = make();
+  ox.ml = 20;
+  ox.q["ref:C2H5OH"] = 3;
+  ox.q["ref:C3H8O"] = 2;
+  ox.q["ref:H2O2"] = 5;
+  bath(ox, 60);
+  assert.ok(Math.abs(ox.q["ref:C2H4O"] - 3) < 1e-6);
+  assert.ok(Math.abs(ox.q["ref:C3H6O"] - 2) < 1e-6);
+});
+
+test("predicted 1H/13C NMR generates multiplet plots and masks names on mystery vessels", () => {
+  const eth = make();
+  const ethIdx = library.findIndex((row) => row[1] === "Ethanol");
+  add(eth, ethIdx, 10);
+
+  const h1 = simulateNmrSpectrum(eth, "1H");
+  const c13 = simulateNmrSpectrum(eth, "13C");
+  assert.equal(h1.plot.reverseX, true);
+  assert.equal(h1.plot.xMax, 12);
+  assert.equal(c13.plot.xMax, 220);
+  assert.ok(h1.rows.some((r) => r.detail.startsWith("q,")));
+  assert.ok(h1.rows.some((r) => r.detail.startsWith("t,")));
+  assert.ok(c13.rows.some((r) => r.value.includes("58.2")));
+
+  const rep = analyzeWithInstrument("nmr", eth, [eth], { nmrNucleus: "13C" });
+  assert.equal(rep.plot?.xMax, 220);
+
+  // Mystery masking hides Ethanol across NMR, MS, and UV-Vis
+  eth.mystery = true;
+  const mysNmr = analyzeWithInstrument("nmr", eth, [eth], { nmrNucleus: "1H" });
+  const mysMs = analyzeWithInstrument("ms", eth, [eth], { msMode: "ESI+" });
+  assert.ok(!mysNmr.rows.some((r) => r.name.includes("Ethanol")));
+  assert.ok(!mysMs.rows.some((r) => r.name.includes("Ethanol")));
+});
+
+test("Arrhenius RK4 kinetics simulator accelerates with temp, catalyst, and microwave while conserving mass", () => {
+  const rxn = KINETICS_REACTIONS[0];
+  const k25 = rateConstant(rxn, 25, false, false);
+  const k80 = rateConstant(rxn, 80, false, false);
+  const kCat = rateConstant(rxn, 25, true, false);
+  const kMw = rateConstant(rxn, 25, false, true);
+  assert.ok(k80 > k25 * 10);
+  assert.ok(kCat > k25 * 5);
+  assert.ok(kMw > k25 * 2);
+
+  const sim = simulateKinetics({ reactionId: "saponification", tempC: 40, a0: 0.1, b0: 0.1, durationSec: 120 });
+  const aSeries = sim.series.find((s) => s.name === "EtOAc");
+  const pSeries = sim.series.find((s) => s.name === "EtOH");
+  assert.ok(aSeries && pSeries);
+  for (let i = 0; i < aSeries.points.length; i++) {
+    assert.ok(Math.abs(aSeries.points[i].c + pSeries.points[i].c - 0.1) < 1e-5);
+  }
+
+  const v = make();
+  v.q["ref:C7H6O3"] = 1;
+  v.q["ref:C4H6O3"] = 1;
+  assert.equal(detectKineticsReaction(v), "aspirin");
+});
+
+test("deterministic unknown labs mask identity, reproduce from seed, and autograde accurately", () => {
+  const tit1 = createUnknownLab("titration", 4242);
+  const tit2 = createUnknownLab("titration", 4242);
+  assert.equal(tit1.assignment.answer, tit2.assignment.answer);
+  assert.equal(tit1.items[0].mystery, true);
+
+  const truth = Number(tit1.assignment.answer);
+  assert.equal(gradeUnknown(tit1.assignment, String(truth * 1.02)).passed, true);
+  assert.equal(gradeUnknown(tit1.assignment, String(truth * 1.15)).passed, false);
+
+  const cat = createUnknownLab("cation", 777);
+  assert.equal(cat.items[0].mystery, true);
+  assert.equal(gradeUnknown(cat.assignment, cat.assignment.answer).passed, true);
+  assert.equal(gradeUnknown(cat.assignment, "Wrong").passed, false);
+
+  const org = createUnknownLab("organic", 999);
+  assert.equal(org.items[0].mystery, true);
+  assert.equal(gradeUnknown(org.assignment, org.assignment.answer).passed, true);
+  assert.equal(gradeUnknown(org.assignment, "Not it").passed, false);
+});
+
 

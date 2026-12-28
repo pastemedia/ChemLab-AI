@@ -113,6 +113,8 @@ Object.assign(species, {
   NH4: "NH₄⁺",
   "Cu(NH3)4": "[Cu(NH₃)₄]²⁺",
   "Zn(OH)4": "[Zn(OH)₄]²⁻",
+  Benzoate: "C₇H₅O₂⁻",
+  Salicylate: "C₇H₅O₃⁻",
   ...Object.fromEntries(
     Object.entries(indicators).map(([id, formula]) => [id, sub(formula)]),
   ),
@@ -479,6 +481,8 @@ registerEntry(
   "Ion",
   { Phase: "Aqueous", Behaviour: "Amphoteric complex" },
 );
+registerEntry("Benzoate", "C₇H₅O₂⁻", "Benzoate ion", "Ion", { Phase: "Aqueous" });
+registerEntry("Salicylate", "C₇H₅O₃⁻", "Salicylate ion", "Ion", { Phase: "Aqueous" });
 linkEntries("Cu", "Cu(NH3)4", "Complexes with NH₃ to", "Dissociates to");
 linkEntries("Zn(OH)₂_s", "Zn(OH)4", "Dissolves in excess OH⁻ as", "Precipitates as");
 
@@ -521,6 +525,10 @@ export const PURE_LIQUID_PROPS: Record<string, PureLiquidProp> = {
   "ref:C3H8O3": { density: 1.261, bp: 290, miscible: true, volatile: false, logP: -1.76 },
   "ref:C8H11N": { density: 0.965, bp: 195, miscible: false, volatile: true, logP: 1.41 },
   "ref:H2O2": { density: 1.11, bp: 108, miscible: true, volatile: false, logP: -1.57 },
+  "ref:CH3COOC2H5": { density: 0.902, bp: 77.1, miscible: false, volatile: true, logP: 0.73 },
+  "ref:C4H6O3": { density: 1.082, bp: 139.8, miscible: false, volatile: true, logP: -0.58 },
+  "ref:C3H8O": { density: 0.786, bp: 82.6, miscible: true, volatile: true, logP: 0.05 },
+  "ref:C2H4O": { density: 0.784, bp: 20.2, miscible: true, volatile: true, logP: -0.34 },
   "element:Br": { density: 3.12, bp: 58.8, miscible: false, volatile: true, logP: 1.03 },
   "element:Hg": { density: 13.53, bp: 356.7, miscible: false, volatile: false, logP: 0.62 },
 };
@@ -571,7 +579,13 @@ C8H10N4O2 Caffeine
 C9H8O4 Aspirin
 C8H11N Phenethylamine
 O2 Oxygen
-C6H6 Benzene`.split("\n");
+C6H6 Benzene
+CH3COOC2H5 Ethyl acetate
+C7H6O3 Salicylic acid
+C4H6O3 Acetic anhydride
+C7H6O2 Benzoic acid
+C3H8O Isopropanol
+C2H4O Acetaldehyde`.split("\n");
 
 const GAS_FORMULAS = new Set([
   "NH3",
@@ -594,6 +608,10 @@ const LIQUID_FORMULAS = new Set([
   "C3H6O",
   "C8H11N",
   "C6H6",
+  "CH3COOC2H5",
+  "C4H6O3",
+  "C3H8O",
+  "C2H4O",
 ]);
 
 const ORGANIC_FORMULAS = new Set([
@@ -608,6 +626,12 @@ const ORGANIC_FORMULAS = new Set([
   "C9H8O4",
   "C8H11N",
   "C6H6",
+  "CH3COOC2H5",
+  "C7H6O3",
+  "C4H6O3",
+  "C7H6O2",
+  "C3H8O",
+  "C2H4O",
 ]);
 
 const SOLID_REF_SALTS = new Set(["Ca3(PO4)2", "CaF2"]);
@@ -619,6 +643,10 @@ const LIQUID_ORGANIC_FORMULAS = new Set([
   "C3H6O",
   "C8H11N",
   "C6H6",
+  "CH3COOC2H5",
+  "C4H6O3",
+  "C3H8O",
+  "C2H4O",
 ]);
 
 const ELEMENT_GROUP_COLORS: Record<string, string> = {

@@ -29,6 +29,12 @@ export const ORGANIC_LOGP: Record<string, number> = {
   "ref:CH4N2O": -2.11,
   "ref:C6H12O6": -3.24,
   "ref:C12H22O11": -3.7,
+  "ref:CH3COOC2H5": 0.73,
+  "ref:C7H6O3": 2.26,
+  "ref:C4H6O3": -0.58,
+  "ref:C7H6O2": 1.87,
+  "ref:C3H8O": 0.05,
+  "ref:C2H4O": -0.34,
   HAc: -0.17,
 };
 
@@ -98,6 +104,7 @@ export function vessel(type: string, id: number, x: number, z: number) {
     status: "empty",
     frozen: false,
     atmosphere: "air" as "air" | "N2" | "Ar",
+    mystery: false,
     last: "Ready for a reagent",
     gas: 0,
     warning: "",

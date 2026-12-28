@@ -125,9 +125,10 @@ try {
   await page.getByText(/Filtered (20|25) mL/).first().waitFor();
   await equipSearch.fill("");
 
-  // Verify live InstrumentModal readouts, SVG plots, MS polarity toggle, and exports.
+  // Verify live InstrumentModal readouts, SVG plots, MS polarity & NMR nucleus toggles, and exports.
   const instrumentChecks = [
     { search: "UV-Vis", button: /UV-Vis Spectrophotometer/i, heading: "UV-Vis Spectrophotometer", expectPlot: true },
+    { search: "NMR Spectrometer", button: /NMR Spectrometer/i, heading: "NMR Spectrometer", expectPlot: true },
     { search: "Mass Spectrometer", button: /Mass Spectrometer \(MS\)/i, heading: "Mass Spectrometer (MS)", expectPlot: true },
     { search: "AAS / ICP-MS", button: /AAS \/ ICP-MS/i, heading: "AAS / ICP-MS", expectPlot: false },
     { search: "Rotary Evaporator", button: /Rotary Evaporator \(Rotavap\)/i, heading: "Rotary Evaporator (Rotavap)", expectPlot: false },
@@ -143,6 +144,10 @@ try {
     if (check.expectPlot) {
       await page.locator(".instrument-plot svg").waitFor();
     }
+    if (check.heading === "NMR Spectrometer") {
+      await page.getByRole("button", { name: "¹³C NMR (100 MHz)", exact: true }).click();
+      await page.getByText(/¹³C \(100 MHz\)/).waitFor();
+    }
     if (check.heading === "Mass Spectrometer (MS)") {
       await page.getByRole("button", { name: "ESI− (anions)", exact: true }).click();
       await page.getByText(/LC-MS \(ESI-\)/).waitFor();
@@ -150,12 +155,37 @@ try {
     await click("Close");
   }
 
+  // Verify Kinetics & Rate Simulator opens, renders multi-series plot, and toggles catalyst.
+  await equipSearch.fill("Kinetics");
+  await page.getByRole("button", { name: /Kinetics & Rate Simulator/i }).first().click();
+  await page.getByRole("heading", { name: "Kinetics & Rate Simulator" }).waitFor();
+  await page.locator(".instrument-plot svg polyline").first().waitFor();
+  const kBefore = await page.locator(".instrument-metrics strong").first().innerText();
+  await page.getByLabel(/Catalyst/).check();
+  const kAfter = await page.locator(".instrument-metrics strong").first().innerText();
+  assert.notEqual(kBefore, kAfter, "Expected catalyst toggle to change rate constant k(T)");
+  await click("Close");
+
   // Verify Schlenk Line purge persists N₂ atmosphere badge in Inspector.
   await equipSearch.fill("Schlenk Line");
   await page.getByRole("button", { name: /Schlenk Line/i }).first().click();
   await page.getByRole("button", { name: "Purge with N₂", exact: true }).click();
   await page.getByText("N₂ atmosphere").waitFor();
   await equipSearch.fill("");
+
+  // Verify Autograded Unknown Acid Titration launch, shareable URL, mystery masking, and grading.
+  await click("Challenges");
+  await page.getByRole("heading", { name: "Autograded Unknown Labs" }).waitFor();
+  await page.getByRole("button", { name: "Unknown Acid Titration", exact: true }).click();
+  await page.locator(".share-url code").waitFor();
+  const shareText = await page.locator(".share-url code").innerText();
+  assert.match(shareText, /\?unknown=titration&seed=\d+/);
+  await page.getByLabel("Submitted molarity (mol/L)").fill("0.999");
+  await page.getByRole("button", { name: "Submit answer", exact: true }).click();
+  await page.locator(".grade-fail").waitFor();
+  await click("Close");
+  await page.getByText("Mystery unknown").waitFor();
+  await page.getByText(/Mystery sample/).waitFor();
 
   // Verify Notebook export buttons.
   await click("Notebook");

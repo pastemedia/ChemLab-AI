@@ -258,6 +258,14 @@ export const EQUIPMENT_ITEMS: readonly EquipmentItem[] = [
     keywords: "melting point polarimeter optical activity chiral",
     action: "Instrument:melting-polarimeter",
   },
+  {
+    id: "kinetics",
+    name: "Kinetics & Rate Simulator",
+    category: "Analytical Instruments",
+    detail: "Arrhenius k(T), half-life & [C](t) clock",
+    keywords: "kinetics rate law arrhenius half life catalyst microwave time concentration",
+    action: "Kinetics",
+  },
 
   // 2. Synthesis & Reaction Equipment
   {

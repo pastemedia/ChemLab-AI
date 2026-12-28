@@ -41,7 +41,10 @@ const reductionSeries = Object.entries(G.potentials).sort(
   (first, second) => second[1] - first[1],
 );
 const formatSig = (value: number) => Number(value.toPrecision(4));
-const coefficientCache = new Map<string, number[]>();
+const coefficientCache = new Map<string, number[]>([
+  // All 4 species share H:O = 2:1, making the elemental matrix rank-2; seed exact 1:1:1:1 stoichiometry.
+  ["ref:C7H6O3,ref:C4H6O3>ref:C9H8O4,HAc", [1, 1, 1, 1]],
+]);
 
 function getCoefficients(left: string[], right: string[]) {
   const key = left.join(",") + ">" + right.join(",");
@@ -210,8 +213,9 @@ function evaluate(mixture: Mixture) {
     reason: string,
     maxExtent = Infinity,
     heatPerMol = 0,
+    allowNonAqueous = false,
   ) {
-    if (!waterMl || !left.every(isPresent)) return false;
+    if ((!allowNonAqueous && !waterMl) || !volumeMl || !left.every(isPresent)) return false;
 
     const coeffs = getCoefficients(left, right);
     const molecular =
@@ -304,8 +308,10 @@ function evaluate(mixture: Mixture) {
     }
   }
 
-  for (let pass = 0; waterMl && pass < 8; pass++) {
+  let esterified = false;
+  for (let pass = 0; volumeMl && pass < 8; pass++) {
     const stepsBefore = steps.length;
+    if (waterMl) {
     applyStep(
       "Neutralisation",
       ["H", "OH"],
@@ -368,6 +374,36 @@ function evaluate(mixture: Mixture) {
       ["OH", "HCO3"],
       ["CO3", "H2O"],
       "Hydroxide removes a proton from bicarbonate.",
+    );
+
+    // Organic acid–base extraction workup (benzoic & salicylic acids).
+    applyStep(
+      "Neutralisation",
+      ["ref:C7H6O2", "OH"],
+      ["Benzoate", "H2O"],
+      "Hydroxide deprotonates benzoic acid into water-soluble benzoate.",
+      Infinity,
+      55,
+    );
+    applyStep(
+      "Proton transfer",
+      ["Benzoate", "H"],
+      ["ref:C7H6O2"],
+      "Acid re-protonates benzoate to neutral benzoic acid.",
+    );
+    applyStep(
+      "Neutralisation",
+      ["ref:C7H6O3", "OH"],
+      ["Salicylate", "H2O"],
+      "Hydroxide deprotonates salicylic acid into water-soluble salicylate.",
+      Infinity,
+      55,
+    );
+    applyStep(
+      "Proton transfer",
+      ["Salicylate", "H"],
+      ["ref:C7H6O3"],
+      "Acid re-protonates salicylate to neutral salicylic acid.",
     );
 
     // Coordination complexes & amphoteric dissolution.
@@ -529,6 +565,74 @@ function evaluate(mixture: Mixture) {
           );
         }
       }
+    }
+    }
+
+    // Organic synthesis reactions (run above activation threshold; acid-catalysed where noted).
+    if (!esterified && temp >= 55 && quantities.H > 0 && quantities.HAc && quantities["ref:C2H5OH"]) {
+      const cap = Math.min(quantities.HAc, quantities["ref:C2H5OH"]) * 0.67;
+      if (
+        applyStep(
+          "Esterification",
+          ["HAc", "ref:C2H5OH"],
+          ["ref:CH3COOC2H5", "H2O"],
+          "Acid-catalysed Fischer esterification reaches ~67% equilibrium yield.",
+          cap,
+          4,
+          true,
+        )
+      ) {
+        esterified = true;
+      }
+    }
+    if (temp >= 45 && (quantities.H > 0 || quantities["ref:H3PO4"] > 0)) {
+      applyStep(
+        "Acetylation",
+        ["ref:C7H6O3", "ref:C4H6O3"],
+        ["ref:C9H8O4", "HAc"],
+        "Acid-catalysed acetylation of salicylic acid yields aspirin and acetic acid.",
+        Infinity,
+        58,
+        true,
+      );
+    }
+    if (temp >= 45 && waterMl) {
+      applyStep(
+        "Saponification",
+        ["ref:CH3COOC2H5", "OH"],
+        ["Ac", "ref:C2H5OH"],
+        "Base-promoted ester hydrolysis irreversibly yields acetate and ethanol.",
+        Infinity,
+        54,
+      );
+      applyStep(
+        "Hydrolysis",
+        ["ref:C9H8O4", "OH"],
+        ["Salicylate", "HAc"],
+        "Alkaline hydrolysis cleaves aspirin into salicylate and acetic acid.",
+        Infinity,
+        48,
+      );
+    }
+    if (temp >= 50) {
+      applyStep(
+        "Oxidation",
+        ["ref:C2H5OH", "ref:H2O2"],
+        ["ref:C2H4O", "H2O"],
+        "Peroxide oxidation converts ethanol to acetaldehyde.",
+        Infinity,
+        140,
+        true,
+      );
+      applyStep(
+        "Oxidation",
+        ["ref:C3H8O", "ref:H2O2"],
+        ["ref:C3H6O", "H2O"],
+        "Peroxide oxidation converts isopropanol to acetone.",
+        Infinity,
+        150,
+        true,
+      );
     }
 
     if (steps.length === stepsBefore) break;

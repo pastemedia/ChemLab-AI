@@ -1,4 +1,5 @@
 import { add, vessel } from "./chemistry.ts";
+import type { UnknownAssignment } from "./unknowns.ts";
 
 export function start(blank = false) {
   const beaker = vessel("Beaker", 0, -1.58, 1);
@@ -21,6 +22,7 @@ export function start(blank = false) {
         ],
     notes: "",
     challenge: "",
+    assignment: null as UnknownAssignment | null,
   };
 }
 
@@ -90,6 +92,14 @@ export function upgrade(raw: unknown): Lab {
       ? raw.next
       : maxId + 1;
 
+  const assignment =
+    isPlainRecord(raw.assignment) &&
+    typeof raw.assignment.mode === "string" &&
+    typeof raw.assignment.answer === "string" &&
+    typeof raw.assignment.seed === "number"
+      ? (raw.assignment as UnknownAssignment)
+      : null;
+
   return {
     items,
     next,
@@ -97,6 +107,7 @@ export function upgrade(raw: unknown): Lab {
     log,
     notes: typeof raw.notes === "string" ? raw.notes : "",
     challenge: typeof raw.challenge === "string" ? raw.challenge : "",
+    assignment,
   };
 }
 

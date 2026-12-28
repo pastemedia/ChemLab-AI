@@ -75,6 +75,8 @@ const POLYPROTIC_ACIDS: readonly { id: string; ks: readonly number[] }[] = [
   { id: "ref:C6H8O7", ks: [7.4e-4, 1.7e-5, 4.0e-7] },
   { id: "ref:C3H6O3", ks: [1.38e-4] },
   { id: "ref:C9H8O4", ks: [3.2e-4] },
+  { id: "ref:C7H6O2", ks: [6.3e-5] },
+  { id: "ref:C7H6O3", ks: [1.07e-3] },
 ];
 
 function acidChargeStats(hydrogen: number, ks: readonly number[]) {

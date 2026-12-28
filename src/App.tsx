@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import type { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { add, bath, library } from "./chemistry.ts";
+import { createUnknownLab, type UnknownMode } from "./unknowns.ts";
 import { useLabState } from "./hooks/useLabState.ts";
 import { useLatestHandler } from "./hooks/useLatestHandler.ts";
 import { BenchControls } from "./components/BenchControls.tsx";
@@ -39,6 +40,20 @@ export function App() {
   });
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const mode = params.get("unknown");
+    if (mode === "titration" || mode === "cation" || mode === "organic") {
+      const parsedSeed = Number(params.get("seed"));
+      const seed = Number.isInteger(parsedSeed) && parsedSeed > 0 ? parsedSeed : undefined;
+      const loaded = createUnknownLab(mode as UnknownMode, seed);
+      labState.restoreLab(loaded);
+      setModal("Challenges");
+    }
+    // Run once on mount to honour shareable instructor assignment URLs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
     const handleResize = () => {
       const small = isMobileViewport();
       if (small !== isSmallScreen) {
@@ -61,6 +76,10 @@ export function App() {
     if (toolName.startsWith("Instrument:")) {
       setActiveInstrumentId(toolName.slice("Instrument:".length));
       setModal("Instrument");
+      return;
+    }
+    if (toolName === "Kinetics") {
+      setModal("Kinetics");
       return;
     }
     if (toolName === "Select") {
