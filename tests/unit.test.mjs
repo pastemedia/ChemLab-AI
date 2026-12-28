@@ -991,4 +991,15 @@ test("deterministic unknown labs mask identity, reproduce from seed, and autogra
   assert.equal(gradeUnknown(org.assignment, "Not it").passed, false);
 });
 
+test("mystery vessels mask secret identities across XRD, rotavap, lyophilizer, and synthesis views", () => {
+  const org = createUnknownLab("organic", 999);
+  const target = org.items[0];
+  assert.equal(target.mystery, true);
+  for (const id of ["xrd", "rotavap", "lyophilizer", "schlenk-line", "glovebox", "autoclave", "desiccator", "retort-stand"]) {
+    const rep = analyzeWithInstrument(id, target, org.items);
+    const serialized = JSON.stringify(rep);
+    assert.ok(!/Caffeine|C₈H₁₀N₄O₂/i.test(serialized), `Spoiler leaked in ${id}: ${serialized}`);
+  }
+});
+
 

@@ -138,7 +138,7 @@ export function ReactionResults({
               <b>{title}</b>
               <h3>{equation}</h3>
               {explanation}
-              {vessel.steps?.[index] && (
+              {!vessel.mystery && vessel.steps?.[index] && (
                 <Calculation step={vessel.steps[index]} go={onOpenGraph} />
               )}
             </article>

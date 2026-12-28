@@ -666,6 +666,13 @@ article,
 .quick button {
   flex: 1;
 }
+.quick button.primary {
+  background: var(--purple);
+  color: white;
+}
+.quick button.primary:hover {
+  background: var(--purple-dark, #5b36d6);
+}
 textarea {
   min-height: 95px;
   margin-top: 14px;
@@ -1339,6 +1346,28 @@ button.line {
 .unknown-panel h3 {
   margin: 0 0 6px;
 }
+.unknown-panel button:not(.primary) {
+  background: white;
+  border: 1px solid #d9d1fa;
+  color: #2f2c52;
+}
+.unknown-panel button.active-mode {
+  background: #ece6ff;
+  border-color: var(--purple);
+  color: var(--purple);
+  font-weight: 600;
+}
+.inside {
+  padding-bottom: 24px;
+}
+dialog p[role="status"] {
+  margin: 12px 0 4px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: #f3f0ff;
+  color: #4c359d;
+  font-size: 13px;
+}
 .unknown-form {
   display: flex;
   gap: 8px;
@@ -1396,6 +1425,12 @@ button.line {
   }
   .instrument-action,
   .unknown-form {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+@media (max-width: 480px) {
+  .unknown-panel .quick {
     flex-direction: column;
     align-items: stretch;
   }

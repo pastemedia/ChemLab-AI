@@ -14,6 +14,19 @@ export function MolecularView({
   const entries = Object.entries(vessel.q);
   const totalAmount = entries.reduce((sum, [, amount]) => sum + amount, 0);
 
+  if (vessel.mystery) {
+    return (
+      <>
+        <p>{vessel.label} · Mystery sample</p>
+        <p>
+          Particle identities are hidden while this unknown lab is active. Use
+          analytical instruments or wet-lab tests, then reveal the sample in
+          Challenges.
+        </p>
+      </>
+    );
+  }
+
   return (
     <>
       <p>{vessel.label} · Schematic particle view</p>

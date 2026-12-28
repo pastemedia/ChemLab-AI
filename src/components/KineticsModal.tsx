@@ -237,7 +237,7 @@ export function KineticsModal({
             stroke="#b9b5dc"
             strokeWidth="1"
           />
-          {sim.series.map((s) => {
+          {sim.series.map((s, index) => {
             const visible = s.points.filter((pt) => pt.t <= cursorT + 1e-6);
             const pts = visible
               .map((pt) => `${mapX(pt.t).toFixed(1)},${mapY(pt.c).toFixed(1)}`)
@@ -248,6 +248,7 @@ export function KineticsModal({
                 fill="none"
                 stroke={s.color}
                 strokeWidth="2.2"
+                strokeDasharray={sim.series.length === 3 && index === 1 ? "6 4" : undefined}
                 points={pts}
               />
             );

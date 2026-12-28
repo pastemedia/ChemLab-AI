@@ -155,11 +155,13 @@ try {
     await click("Close");
   }
 
-  // Verify Kinetics & Rate Simulator opens, renders multi-series plot, and toggles catalyst.
+  // Verify Kinetics & Rate Simulator opens, renders multi-series plot, contrasts Run clock button, and toggles catalyst.
   await equipSearch.fill("Kinetics");
   await page.getByRole("button", { name: /Kinetics & Rate Simulator/i }).first().click();
   await page.getByRole("heading", { name: "Kinetics & Rate Simulator" }).waitFor();
   await page.locator(".instrument-plot svg polyline").first().waitFor();
+  const runBg = await page.getByRole("button", { name: "Run clock", exact: true }).evaluate((el) => getComputedStyle(el).backgroundColor);
+  assert.equal(runBg, "rgb(112, 72, 236)", `Run clock primary button should stay purple, got ${runBg}`);
   const kBefore = await page.locator(".instrument-metrics strong").first().innerText();
   await page.getByLabel(/Catalyst/).check();
   const kAfter = await page.locator(".instrument-metrics strong").first().innerText();
@@ -172,6 +174,13 @@ try {
   await page.getByRole("button", { name: "Purge with N₂", exact: true }).click();
   await page.getByText("N₂ atmosphere").waitFor();
   await equipSearch.fill("");
+
+  // Verify Chemical search ranks exact match "Ethanol" ahead of substring "Methanol".
+  await click("Chemicals");
+  await searchInput.fill("Ethanol");
+  const topEthanol = await page.locator(".list button").first().innerText();
+  assert.match(topEthanol, /Ethanol/i, `Expected Ethanol first, got: ${topEthanol}`);
+  await searchInput.fill("");
 
   // Verify Autograded Unknown Acid Titration launch, shareable URL, mystery masking, and grading.
   await click("Challenges");
@@ -186,6 +195,32 @@ try {
   await click("Close");
   await page.getByText("Mystery unknown").waitFor();
   await page.getByText(/Mystery sample/).waitFor();
+
+  // Verify Unknown Organic ID (seed 999 = Caffeine) does not leak via Molecular view, Rotavap, or XRD.
+  await click("Challenges");
+  await page.getByLabel("Optional seed").fill("999");
+  await page.getByRole("button", { name: "Unknown Organic ID", exact: true }).click();
+  await click("Close");
+  await page.getByRole("button", { name: /Molecular view/i }).click();
+  const molTxt = await page.locator("dialog[open]").innerText();
+  assert.ok(!/Caffeine|C₈H₁₀N₄O₂/i.test(molTxt), `Molecular view leaked mystery: ${molTxt}`);
+  await click("Close");
+  await click("Equipment");
+  for (const tool of ["Rotary Evaporator", "X-Ray Diffractometer"]) {
+    await equipSearch.fill(tool);
+    await page.locator(".list button").first().click();
+    const txt = await page.locator("dialog[open]").innerText();
+    assert.ok(!/Caffeine|C₈H₁₀N₄O₂/i.test(txt), `${tool} leaked mystery: ${txt}`);
+    await click("Close");
+  }
+  await equipSearch.fill("");
+
+  // Verify shareable ?unknown=titration&seed=4242 URL wins over existing IndexedDB autosave.
+  await page.goto(`${url}/?unknown=titration&seed=4242`);
+  await page.locator(".bench canvas").waitFor();
+  await page.waitForTimeout(500);
+  await page.locator(".tag", { hasText: "Unknown Acid" }).waitFor();
+  await click("Close");
 
   // Verify Notebook export buttons.
   await click("Notebook");

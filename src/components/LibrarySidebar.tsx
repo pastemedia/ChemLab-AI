@@ -139,6 +139,27 @@ export function Bottle({ color }: { color: string }) {
   );
 }
 
+const matchRank = (
+  primary: string,
+  secondary: string,
+  haystack: string,
+  query: string,
+): number => {
+  if (!query) return 0;
+  const p = normalizeText(primary);
+  const s = normalizeText(secondary);
+  if (p === query || s === query) return 0;
+  if (p.startsWith(query) || s.startsWith(query)) return 1;
+  if (
+    s
+      .split(/[\s\-(),/]+/)
+      .some((word) => word.length > 0 && word.startsWith(query))
+  ) {
+    return 2;
+  }
+  return haystack.includes(query) ? 3 : -1;
+};
+
 export function LibrarySidebar({
   isSmallScreen,
   onClose,
@@ -162,45 +183,76 @@ export function LibrarySidebar({
   const [category, setCategory] = useState("All");
 
   const normalizedQuery = normalizeText(query.trim());
-  const visibleReagents = useMemo(
-    () =>
-      searchableReagents.filter(
-        ({ entry, searchText }) =>
-          (category === "All" || entry[2] === category) &&
-          searchText.includes(normalizedQuery),
-      ),
-    [category, normalizedQuery],
-  );
+  const visibleReagents = useMemo(() => {
+    const scored = searchableReagents
+      .filter(({ entry }) => category === "All" || entry[2] === category)
+      .map((item) => ({
+        item,
+        rank: matchRank(
+          item.entry[0],
+          item.entry[1],
+          item.searchText,
+          normalizedQuery,
+        ),
+      }))
+      .filter(({ rank }) => rank >= 0);
+    if (normalizedQuery) {
+      scored.sort((a, b) => a.rank - b.rank || a.item.index - b.item.index);
+    }
+    return scored.map(({ item }) => item);
+  }, [category, normalizedQuery]);
 
   const normalizedEquipQuery = normalizeText(equipmentQuery.trim());
-  const visibleVessels = useMemo(
-    () =>
-      VESSEL_CATALOG.filter((spec) => {
-        const matchesCat =
-          equipmentCategory === "All" ||
-          spec.categories.includes(equipmentCategory);
-        const matchesQuery = normalizeText(
-          spec.type + " " + spec.detail + " " + spec.categories.join(" "),
-        ).includes(normalizedEquipQuery);
-        return matchesCat && matchesQuery;
-      }),
-    [equipmentCategory, normalizedEquipQuery],
-  );
+  const visibleVessels = useMemo(() => {
+    const scored = VESSEL_CATALOG.filter(
+      (spec) =>
+        equipmentCategory === "All" ||
+        spec.categories.includes(equipmentCategory),
+    )
+      .map((spec, idx) => ({
+        spec,
+        idx,
+        rank: matchRank(
+          spec.type,
+          spec.detail,
+          normalizeText(
+            spec.type + " " + spec.detail + " " + spec.categories.join(" "),
+          ),
+          normalizedEquipQuery,
+        ),
+      }))
+      .filter(({ rank }) => rank >= 0);
+    if (normalizedEquipQuery) {
+      scored.sort((a, b) => a.rank - b.rank || a.idx - b.idx);
+    }
+    return scored.map(({ spec }) => spec);
+  }, [equipmentCategory, normalizedEquipQuery]);
 
   const visibleItemsByCategory = useMemo(() => {
-    const groups = new Map<string, EquipmentItem[]>();
-    for (const item of EQUIPMENT_ITEMS) {
+    const groups = new Map<string, { item: EquipmentItem; rank: number; idx: number }[]>();
+    EQUIPMENT_ITEMS.forEach((item, idx) => {
       const matchesCat =
         equipmentCategory === "All" || item.category === equipmentCategory;
-      const matchesQuery = normalizeText(
-        item.name + " " + item.detail + " " + item.category + " " + item.keywords,
-      ).includes(normalizedEquipQuery);
-      if (!matchesCat || !matchesQuery) continue;
+      if (!matchesCat) return;
+      const rank = matchRank(
+        item.name,
+        item.detail,
+        normalizeText(
+          item.name + " " + item.detail + " " + item.category + " " + item.keywords,
+        ),
+        normalizedEquipQuery,
+      );
+      if (rank < 0) return;
       const list = groups.get(item.category) ?? [];
-      list.push(item);
+      list.push({ item, rank, idx });
       groups.set(item.category, list);
-    }
-    return [...groups.entries()];
+    });
+    return [...groups.entries()].map(([cat, list]) => {
+      if (normalizedEquipQuery) {
+        list.sort((a, b) => a.rank - b.rank || a.idx - b.idx);
+      }
+      return [cat, list.map((entry) => entry.item)] as const;
+    });
   }, [equipmentCategory, normalizedEquipQuery]);
 
   const totalEquipmentShown =

@@ -769,14 +769,14 @@ export function analyzeWithInstrument(
   }
 
   if (instrumentId === "xrd") {
-    const rows = solidEntries.map(([id, amount]) => {
+    const rows = solidEntries.map(([id, amount], index) => {
       const entry = records.get(id);
       const grams = speciesMassGrams(id, amount);
       const ksp = entry?.properties.Ksp;
       const lattice = entry?.properties.Bonding || entry?.properties.Class || entry?.kind || "Crystalline solid";
       return {
-        name: nameOf(id),
-        detail: `${lattice}${ksp ? ` · Ksp = ${ksp}` : ""}`,
+        name: maskName(id, `Crystalline phase ${index + 1}`),
+        detail: vessel.mystery ? lattice : `${lattice}${ksp ? ` · Ksp = ${ksp}` : ""}`,
         value: `${fmt(grams)} g`,
       };
     });
@@ -1076,13 +1076,19 @@ export function analyzeWithInstrument(
         { label: "Solute species", value: String(totalMmol > 0 ? entries.length : 0) },
         { label: "Vacuum state", value: vessel.frozen ? "Frozen" : "Ready" },
       ],
-      entries.map(([id, amount]) => ({
-        name: nameOf(id),
-        detail: PURE_LIQUID_PROPS[id]?.volatile
-          ? `Volatile (bp ${PURE_LIQUID_PROPS[id].bp} °C) — evaporates first`
-          : isSolidPhase(id)
+      entries.map(([id, amount], index) => ({
+        name: maskName(id, `Component ${index + 1}`),
+        detail: vessel.mystery
+          ? isSolidPhase(id)
             ? "Solid phase"
-            : "Non-volatile — concentrates as solvent leaves",
+            : PURE_LIQUID_PROPS[id]?.volatile
+              ? "Volatile liquid component"
+              : "Dissolved / non-volatile component"
+          : PURE_LIQUID_PROPS[id]?.volatile
+            ? `Volatile (bp ${PURE_LIQUID_PROPS[id].bp} °C) — evaporates first`
+            : isSolidPhase(id)
+              ? "Solid phase"
+              : "Non-volatile — concentrates as solvent leaves",
         value: `${fmt(amount)} mmol`,
       })),
       [
@@ -1098,8 +1104,8 @@ export function analyzeWithInstrument(
         { label: "Non-volatile species", value: String(entries.filter(([id]) => !PURE_LIQUID_PROPS[id]?.volatile).length) },
         { label: "Current temp.", value: `${vessel.temp.toFixed(1)} °C` },
       ],
-      entries.map(([id, amount]) => ({
-        name: nameOf(id),
+      entries.map(([id, amount], index) => ({
+        name: maskName(id, `Component ${index + 1}`),
         detail: PURE_LIQUID_PROPS[id]?.volatile ? "Removed by vacuum sublimation" : "Retained in dry cake",
         value: `${fmt(amount)} mmol`,
       })),
@@ -1173,8 +1179,8 @@ export function analyzeWithInstrument(
       ],
     };
     const rows: InstrumentRow[] = entries.length
-      ? entries.map(([id, amount]) => ({
-          name: nameOf(id),
+      ? entries.map(([id, amount], index) => ({
+          name: maskName(id, `Component ${index + 1}`),
           detail: isSolidPhase(id) ? "Solid" : "Liquid/dissolved",
           value: `${fmt(amount)} mmol`,
         }))

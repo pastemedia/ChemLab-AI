@@ -154,7 +154,6 @@ export function LabModals({
   const isMmolReagent = usesMmol(reagentIndex);
   const unit = isMmolReagent ? "mmol" : "mL";
   const formLabel = stockForm(reagentIndex);
-  const hasSolutes = Object.keys(selectedVessel.q).length > 0;
   const parsedAmount = Number(amountText);
   const dialogHeading =
     modal === "Instrument"
@@ -166,7 +165,7 @@ export function LabModals({
 
   const quickPresets =
     modal === "Heat"
-      ? [hasSolutes ? 10 : -5, 22, 50, 90]
+      ? [-5, 22, 60, 95]
       : modal === "Pour"
         ? [0.05, 1, 10, selectedVessel.ml]
         : isMmolReagent
@@ -359,9 +358,9 @@ export function LabModals({
 
         {modal === "Heat" && (
           <p>
-            Set the simulated bath temperature for {selectedVessel.label}. The
-            model excludes boiling and evaporation. Cool pure water below 0 °C
-            to freeze it.
+            Set the simulated bath temperature for {selectedVessel.label} (−20
+            to 100 °C). Solutions exhibit freezing-point depression; use the
+            Autoclave for pressurised heating up to 150 °C.
           </p>
         )}
 
@@ -430,10 +429,10 @@ export function LabModals({
               type="number"
               step="any"
               required
-              min={modal === "Heat" ? (hasSolutes ? 1 : -10) : 0.01}
+              min={modal === "Heat" ? -20 : 0.01}
               max={
                 modal === "Heat"
-                  ? 95
+                  ? 100
                   : modal === "Pour"
                     ? selectedVessel.ml
                     : isMmolReagent
@@ -645,7 +644,19 @@ export function LabModals({
               <button
                 type="button"
                 onClick={() => {
-                  const blob = new Blob([JSON.stringify(lab, null, 2)], {
+                  const hasMystery = lab.items.some((item) => item.mystery);
+                  const exportData = hasMystery
+                    ? {
+                        ...lab,
+                        assignment: lab.assignment
+                          ? { ...lab.assignment, answer: "[hidden]" }
+                          : null,
+                        items: lab.items.map((item) =>
+                          item.mystery ? { ...item, q: {}, steps: [] } : item,
+                        ),
+                      }
+                    : lab;
+                  const blob = new Blob([JSON.stringify(exportData, null, 2)], {
                     type: "application/json",
                   });
                   const url = URL.createObjectURL(blob);
@@ -673,9 +684,11 @@ export function LabModals({
                         item.temp.toFixed(2),
                         ph(item)?.toFixed(3) ?? "",
                         item.atmosphere,
-                        Object.entries(item.q)
-                          .map(([id, n]) => `${nameOf(id)}:${fmt(n)}mmol`)
-                          .join("; "),
+                        item.mystery
+                          ? "Mystery sample"
+                          : Object.entries(item.q)
+                              .map(([id, n]) => `${nameOf(id)}:${fmt(n)}mmol`)
+                              .join("; "),
                       ]
                         .map((v) => esc(String(v)))
                         .join(","),
@@ -739,6 +752,7 @@ export function LabModals({
                   <button
                     key={mode}
                     type="button"
+                    className={lab.assignment?.mode === mode ? "active-mode" : ""}
                     onClick={() => {
                       const parsed = Number(unknownSeedInput.trim());
                       const seed =

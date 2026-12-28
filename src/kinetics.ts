@@ -36,7 +36,7 @@ export const KINETICS_REACTIONS: readonly KineticsReaction[] = [
     eaKj: 47.0,
     catalystDeltaEa: 8.0,
     defaultA0: 0.1,
-    defaultB0: 0.1,
+    defaultB0: 0.12,
     defaultDuration: 120,
   },
   {

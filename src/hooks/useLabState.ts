@@ -114,6 +114,11 @@ export function useLabState({
   }
 
   useEffect(() => {
+    const mode = new URLSearchParams(window.location.search).get("unknown");
+    if (mode === "titration" || mode === "cation" || mode === "organic") {
+      setReady(true);
+      return;
+    }
     persist("current")
       .then((saved) => {
         if (saved) restoreLab(saved);
