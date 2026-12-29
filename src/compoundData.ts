@@ -62,6 +62,11 @@ export function prepareImport(
   const parsed = parseFormula(formula);
   const properties: Record<string, string> = {};
   if (c) {
+    if (c.Charge !== undefined && c.Charge !== parsed.charge)
+      throw Error(
+        "PubChem charge differs from the molecular formula. Check the selected record.",
+      );
+    properties["PubChem stock SMILES"] = data?.canonical ?? c.SMILES;
     Object.assign(properties, bundledProperties(c.CID));
     properties["PubChem CID"] = String(c.CID);
     properties["PubChem molecular weight"] = c.MolecularWeight + " g/mol";

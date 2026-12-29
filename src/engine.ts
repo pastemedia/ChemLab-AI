@@ -795,20 +795,24 @@ function evaluate(mixture: Mixture, options?: EvaluateOptions) {
     );
   }
 
-  const status = steps.length
+  // Resolving an already dissolved stock into analytical ions is not
+  // evidence that a new chemical reaction occurred in the mixture.
+  const netSteps = steps.filter((step) => step.kind !== "Dissociation");
+  const status = netSteps.length
     ? "reacted"
     : custom || hasUnknown || (waterMl > 0 && !isSimple && !notes.size)
       ? "unknown"
       : "unchanged";
 
-  const last = steps.length
-    ? steps.map((step) => step.kind).join(", ")
+  const last = netSteps.length
+    ? netSteps.map((step) => step.kind).join(", ")
     : status === "unknown"
       ? "Insufficient data for a further prediction"
       : quantities.BTB || quantities.PhPh || quantities.MO
         ? "Indicator colour follows pH"
         : "No net reaction in this model";
 
+  if (steps.length && !netSteps.length) notes.add(last + ".");
   return {
     q: quantities,
     temp,

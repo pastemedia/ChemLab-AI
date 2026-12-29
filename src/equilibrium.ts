@@ -69,10 +69,21 @@ function aqueousWaterMl(quantities: Mixture["q"], totalMl: number) {
   return waterMl > 1e-9 ? waterMl : 0;
 }
 
-const SKIP_RAW_ION = new Set(["H", "OH", "NH4", "Ac", "HAc", "CO3", "HCO3"]);
+const SKIP_RAW_ION = new Set([
+  "SO4",
+  "H",
+  "OH",
+  "NH4",
+  "Ac",
+  "HAc",
+  "CO3",
+  "HCO3",
+]);
 
 // Weak organic / polyprotic acids (pKa constants at 25 °C).
 const POLYPROTIC_ACIDS: readonly { id: string; ks: readonly number[] }[] = [
+  // PubChem CID 784, Dissociation Constants, pKa 11.62.
+  { id: "ref:H2O2", ks: [10 ** -11.62] },
   { id: "ref:H3PO4", ks: [7.5e-3, 6.2e-8, 4.2e-13] },
   { id: "ref:C2H2O4", ks: [5.6e-2, 5.4e-5] },
   { id: "ref:C6H8O7", ks: [7.4e-4, 1.7e-5, 4.0e-7] },
@@ -89,12 +100,26 @@ export function registerCustomWeakAcid(id: string, ks: readonly number[]) {
   else customWeakAcids.set(id, ks);
 }
 
-function allWeakAcids() {
-  if (!customWeakAcids.size) return POLYPROTIC_ACIDS;
-  return [
-    ...POLYPROTIC_ACIDS,
-    ...[...customWeakAcids.entries()].map(([id, ks]) => ({ id, ks })),
-  ];
+// Collect only families actually present in this sample, including cases where
+// the original acid has been converted entirely into its conjugate base.
+const builtInKa = new Map(POLYPROTIC_ACIDS.map((a) => [a.id, a.ks]));
+function activeAcids(q: Mixture["q"], volumeMl: number) {
+  const families = new Map<
+    string,
+    { id: string; amount: number; ks: readonly number[] }
+  >();
+  for (const [key, mmol] of Object.entries(q)) {
+    if (!mmol) continue;
+    const id = key.startsWith("conjugate:")
+      ? key.slice("conjugate:".length)
+      : key;
+    const ks = builtInKa.get(id) ?? customWeakAcids.get(id);
+    if (!ks) continue;
+    const family = families.get(id) ?? { id, ks, amount: 0 };
+    family.amount += mmol / volumeMl;
+    families.set(id, family);
+  }
+  return [...families.values()];
 }
 
 function acidChargeStats(hydrogen: number, ks: readonly number[]) {
@@ -195,6 +220,7 @@ export function aqueous(mixture: Mixture) {
   const k2 = G.acids.carbonate;
 
   const molarity = (id: string) => (quantities[id] || 0) / volumeMl;
+  const sulfateTotal = molarity("SO4");
   const acetate = molarity("Ac") + molarity("HAc");
   const carbon = molarity("CO3") + molarity("HCO3");
   const ammonia = molarity("ref:NH3") + molarity("NH4");
@@ -210,12 +236,7 @@ export function aqueous(mixture: Mixture) {
     molarity("HCO3") +
     2 * molarity("CO3");
 
-  const activePoly = allWeakAcids()
-    .filter(({ id }) => quantities[id] || quantities["conjugate:" + id])
-    .map(({ id, ks }) => ({
-      amount: molarity(id) + molarity("conjugate:" + id),
-      ks,
-    }));
+  const activePoly = activeAcids(quantities, volumeMl);
 
   // First hydrolysis only, approximate pKa values of hydrated metal ions.
   const hydrolysis = METAL_HYDROLYSIS.filter(([id]) => quantities[id]).map(
@@ -225,6 +246,7 @@ export function aqueous(mixture: Mixture) {
   let phValue: number;
   let hydrogen: number;
   if (
+    !sulfateTotal &&
     !acetate &&
     !carbon &&
     !ammonia &&
@@ -239,6 +261,7 @@ export function aqueous(mixture: Mixture) {
   } else {
     const chargeBalance = (h: number) =>
       h +
+      (sulfateTotal * h) / (G.acids.bisulfate + h) +
       excess -
       kw / h +
       (ammonia * (ammoniaKb * h)) / (ammoniaKb * h + kw) -
@@ -265,9 +288,13 @@ export function aqueous(mixture: Mixture) {
   const bicarbonateEq = (carbon * k1 * hydrogen) / carbDenom;
   const carbonateEq = (carbon * k1 * k2) / carbDenom;
 
+  const bisulfate = (sulfateTotal * hydrogen) / (G.acids.bisulfate + hydrogen);
+  const sulfate = sulfateTotal - bisulfate;
   let ionicStrength =
     0.5 *
     (hydrogen +
+      4 * sulfate +
+      bisulfate +
       hydroxide +
       ammonium +
       acetateEq +
@@ -305,6 +332,8 @@ export function aqueous(mixture: Mixture) {
     hydrogen,
     hydroxide,
     ammonium,
+    sulfate,
+    bisulfate,
     bicarbonate: bicarbonateEq,
     neutral: pk / 2,
     acetate: acetateEq,
@@ -354,9 +383,6 @@ export function solveCoupledEquilibrium(
   const maxIterations = Math.max(5, options?.maxIterations ?? 80);
   const pk = pKw(temp);
   const kw = 10 ** -pk;
-  const kaAc = G.acids.acetate;
-  const k1C = 4.3e-7;
-  const k2C = G.acids.carbonate;
   const kbNH3 = 1.8e-5;
   const molar = (id: string) => (quantities[id] || 0) / volumeMl;
 
@@ -442,12 +468,7 @@ export function solveCoupledEquilibrium(
     if (z) targetCharge += (z * mmol) / volumeMl;
   }
 
-  const activePoly = allWeakAcids()
-    .filter(({ id }) => quantities[id] || quantities["conjugate:" + id])
-    .map(({ id, ks }) => ({
-      amount: molar(id) + molar("conjugate:" + id),
-      ks,
-    }));
+  const activePoly = activeAcids(quantities, volumeMl);
 
   // Track current precipitated solid concentrations (mol/L equivalent).
   const solidConc: Record<string, number> = {};
@@ -591,10 +612,25 @@ export function solveCoupledEquilibrium(
     const cuAq = nonAcidSolidsIonTotal("Cu");
     const znAq = nonAcidSolidsIonTotal("Zn");
     const agAq = nonAcidSolidsIonTotal("Ag");
+    const sulfateAq = nonAcidSolidsIonTotal("SO4");
+    // H+ and HSO4- have equal Davies factors. Only the SO4 factor remains.
+    const ka2 = G.acids.bisulfate / gamma2;
+    // Convert thermodynamic Ka to concentration constants for this iteration.
+    const kaAc = G.acids.acetate / (gamma1 * gamma1);
+    const k1C = 4.3e-7 / (gamma1 * gamma1);
+    const k2C = G.acids.carbonate / gamma2;
+    const conditional = activePoly.map(({ ks, amount }) => ({
+      amount,
+      ks: ks.map((k, i) => (k * gammaOf(i)) / (gamma1 * gammaOf(i + 1))),
+    }));
 
     // Precompute net charge of all non-dynamic aqueous ions (excluding Cu, Zn, Ag which are handled via complexation).
     let fixedIonCharge = 0;
-    const otherMetalsHydrolysis: { amount: number; invKa: number }[] = [];
+    const otherMetalsHydrolysis: {
+      id: string;
+      amount: number;
+      invKa: number;
+    }[] = [];
     for (const [id, total] of Object.entries(ionTotals)) {
       if (dynamicKeys.has(id) || id === "Cu" || id === "Zn" || id === "Ag")
         continue;
@@ -602,24 +638,36 @@ export function solveCoupledEquilibrium(
       const z = records.get(id)?.charge ?? 0;
       if (z) fixedIonCharge += z * aq;
       const hyd = METAL_HYDROLYSIS.find(([mId]) => mId === id);
-      if (hyd && aq > 0) {
-        otherMetalsHydrolysis.push({ amount: aq, invKa: 10 ** hyd[1] });
+      if (hyd) {
+        otherMetalsHydrolysis.push({ id, amount: aq, invKa: 10 ** hyd[1] });
       }
     }
 
-    const chargeBalance = (h: number) => {
+    const chargeBalance = (
+      h: number,
+      metal = "",
+      removed = 0,
+      charge = 0,
+      carbonLoss = 0,
+    ) => {
       const oh = kwEff / h;
-      const comp = solveComplexation(cuAq, znAq, agAq, oh, h);
+      const cu = metal === "Cu" ? cuAq - removed : cuAq;
+      const zn = metal === "Zn" ? znAq - removed : znAq;
+      const fixedLoss = metal === "Cu" || metal === "Zn" ? 0 : charge * removed;
+      const comp = solveComplexation(cu, zn, agAq, oh, h);
       const acTerm = (acTotal * kaAc) / (kaAc + h);
       const carbDenom = h * h + k1C * h + k1C * k2C;
-      const hco3Term = (co3Aq * k1C * h) / carbDenom;
-      const co3Term = (co3Aq * k1C * k2C) / carbDenom;
-      const polyTerm = activePoly.reduce(
+      const carbonLeft = co3Aq - carbonLoss;
+      const hco3Term = (carbonLeft * k1C * h) / carbDenom;
+      const co3Term = (carbonLeft * k1C * k2C) / carbDenom;
+      const polyTerm = conditional.reduce(
         (sum, acid) => sum + acid.amount * acidChargeStats(h, acid.ks).charge,
         0,
       );
       const otherHyd = otherMetalsHydrolysis.reduce(
-        (sum, m) => sum + m.amount / (1 + h * m.invKa),
+        (sum, m) =>
+          sum +
+          (m.id === metal ? m.amount - removed : m.amount) / (1 + h * m.invKa),
         0,
       );
       const cuHyd = comp.cuFree / (1 + h * 1e8);
@@ -633,8 +681,10 @@ export function solveCoupledEquilibrium(
         hco3Term -
         2 * co3Term -
         polyTerm +
-        fixedIonCharge +
-        2 * cuAq -
+        fixedIonCharge -
+        fixedLoss +
+        (sulfateAq * h) / (ka2 + h) +
+        2 * cu -
         cuHyd +
         2 * comp.znFree -
         2 * comp.znOH -
@@ -661,7 +711,50 @@ export function solveCoupledEquilibrium(
     let maxDelta = Math.abs(nextPh - phValue) * 1e-4;
     const damping = iter <= 25 ? 0.65 : 0.4;
 
+    // When a divalent metal forms both MCO3 and M(OH)2, alternating
+    // precipitation can converge very slowly. At coexistence both Ksp
+    // equations determine free metal and dissolved carbon for a given pH.
+    const carbonate = activeSolids.find((s) => s.b === "CO3" && s.x === 1);
+    const hydroxideSolid = activeSolids.find(
+      (s) => s.b === "OH" && s.a === carbonate?.a && s.y === 2,
+    );
+    let coexist = false;
+    if (
+      activeSolids.length === 2 &&
+      carbonate &&
+      hydroxideSolid &&
+      carbonate.a !== "Zn"
+    ) {
+      const metal = carbonate.a;
+      const total = ionTotals[metal];
+      const current = nonAcidSolidsIonTotal(metal);
+      const dissolved = (h: number) => {
+        const metalFree =
+          hydroxideSolid.effKsp / (gamma2 * ((gamma1 * kwEff) / h) ** 2);
+        const alpha = (k1C * k2C) / (h * h + k1C * h + k1C * k2C);
+        const carbon = carbonate.effKsp / (gamma2 * gamma2 * metalFree * alpha);
+        return { metalFree, carbon };
+      };
+      const root = solvePhNewton((h) => {
+        const { metalFree, carbon } = dissolved(h);
+        return chargeBalance(h, metal, current - metalFree, 2, co3Aq - carbon);
+      });
+      const { metalFree, carbon } = dissolved(10 ** -root);
+      const salt = co3Total - carbon;
+      const hydroxideAmount = total - metalFree - salt;
+      if (salt >= 0 && hydroxideAmount >= 0) {
+        coexist = true;
+        for (const [id, amount] of [
+          [carbonate.id, salt],
+          [hydroxideSolid.id, hydroxideAmount],
+        ] as const) {
+          maxDelta = Math.max(maxDelta, Math.abs(solidConc[id] - amount));
+          solidConc[id] = amount;
+        }
+      }
+    }
     for (const s of activeSolids) {
+      if (coexist) break;
       const aTotal = nonAcidSolidsIonTotal(s.a);
       const lNH3 = comp.freeNH3;
       const ohAct = gamma1 * nextOH;
@@ -679,12 +772,44 @@ export function solveCoupledEquilibrium(
           : s.b === "CO3"
             ? co3Aq
             : nonAcidSolidsIonTotal(s.b);
-      const freeFactorB = s.b === "CO3" ? alpha2C : 1;
+      const freeFactorB =
+        s.b === "CO3" ? alpha2C : s.b === "SO4" ? ka2 / (ka2 + nextH) : 1;
       const ga = gammaOf(s.za);
       const gb = gammaOf(s.zb);
       const curSolid = solidConc[s.id] || 0;
 
       const iapAtDelta = (delta: number) => {
+        // Hydroxide and carbonate activities depend strongly on the trial pH.
+        // Rebalance charge at each candidate extent to avoid oscillation.
+        if ((s.b === "OH" || s.b === "CO3") && delta !== 0) {
+          const removed = s.x * delta;
+          const carbonLoss = s.b === "CO3" ? s.y * delta : 0;
+          const trialH =
+            10 **
+            -solvePhNewton((h) =>
+              chargeBalance(h, s.a, removed, s.za, carbonLoss),
+            );
+          const trialOH = kwEff / trialH;
+          let free = Math.max(0, aTotal - removed);
+          if (s.a === "Cu" || s.a === "Zn") {
+            const trial = solveComplexation(
+              s.a === "Cu" ? free : cuAq,
+              s.a === "Zn" ? free : znAq,
+              agAq,
+              trialOH,
+              trialH,
+            );
+            free = s.a === "Cu" ? trial.cuFree : trial.znFree;
+          }
+          if (s.a === "Ag")
+            free = solveComplexation(cuAq, znAq, free, trialOH, trialH).agFree;
+          const anion =
+            s.b === "OH"
+              ? trialOH
+              : (Math.max(0, co3Aq - carbonLoss) * k1C * k2C) /
+                (trialH * trialH + k1C * trialH + k1C * k2C);
+          return (ga * free) ** s.x * (gb * anion) ** s.y;
+        }
         const aConc = Math.max(0, (aTotal - s.x * delta) * freeFactorA);
         const bConc =
           s.b === "OH"
@@ -712,7 +837,12 @@ export function solveCoupledEquilibrium(
         let bHi = iapZero > s.effKsp ? hi : 0;
         for (let step = 0; step < 64; step++) {
           const mid = 0.5 * (bLo + bHi);
-          if (mid === bLo || mid === bHi) break;
+          if (
+            mid === bLo ||
+            mid === bHi ||
+            ((s.b === "OH" || s.b === "CO3") && bHi - bLo < 1e-14)
+          )
+            break;
           if (iapAtDelta(mid) > s.effKsp) bLo = mid;
           else bHi = mid;
         }
@@ -744,9 +874,11 @@ export function solveCoupledEquilibrium(
         continue;
       const z = records.get(id)?.charge ?? 0;
       if (!z) continue;
-      nextI += 0.5 * nonAcidSolidsIonTotal(id) * z * z;
+      const aq = nonAcidSolidsIonTotal(id);
+      nextI +=
+        0.5 * aq * (id === "SO4" ? 4 - (3 * nextH) / (ka2 + nextH) : z * z);
     }
-    for (const acid of activePoly) {
+    for (const acid of conditional) {
       nextI += 0.5 * acid.amount * acidChargeStats(nextH, acid.ks).iFactor;
     }
     maxDelta = Math.max(maxDelta, Math.abs(nextI - ionicStrength));
@@ -783,6 +915,14 @@ export function solveCoupledEquilibrium(
   if (nh4 > 0) speciation.NH4 = nh4 * volumeMl;
   if (acFree > 0) speciation.Ac = acFree * volumeMl;
   if (acTotal - acFree > 0) speciation.HAc = (acTotal - acFree) * volumeMl;
+  const dissolvedCarbon =
+    co3Total -
+    activeSolids.reduce(
+      (sum, s) => sum + (s.b === "CO3" ? s.y * solidConc[s.id] : 0),
+      0,
+    );
+  const carbonic = dissolvedCarbon - hco3Free - co3Free;
+  if (carbonic > 0) speciation["ref:H2CO3"] = carbonic * volumeMl;
   if (hco3Free > 0) speciation.HCO3 = hco3Free * volumeMl;
   if (co3Free > 0) speciation.CO3 = co3Free * volumeMl;
   if (cuFree > 0) speciation.Cu = cuFree * volumeMl;
@@ -798,6 +938,23 @@ export function solveCoupledEquilibrium(
     if (aq > 0) speciation[id] = aq * volumeMl;
   }
 
+  // Return actual HA/A- fractions, even after the last stock molecule
+  // was consumed. The formal vessel inventory stays unchanged.
+  for (const { id, amount, ks } of activePoly) {
+    if (id !== "ref:H2O2" && records.get(id)?.importedModel?.kind !== "acid")
+      continue;
+    const ka = ks[0] / (gamma1 * gamma1);
+    const total = amount * volumeMl;
+    speciation[id] = (total * hydrogen) / (ka + hydrogen);
+    speciation[id === "ref:H2O2" ? "HO2" : "conjugate:" + id] =
+      (total * ka) / (ka + hydrogen);
+  }
+  if (speciation.SO4) {
+    const total = speciation.SO4;
+    speciation.HSO4 =
+      (total * hydrogen) / (G.acids.bisulfate / gamma2 + hydrogen);
+    speciation.SO4 = total - speciation.HSO4;
+  }
   const solidsOut: Record<string, number> = {};
   const saturationIndices: Record<string, number> = {};
   for (const s of activeSolids) {
@@ -815,7 +972,9 @@ export function solveCoupledEquilibrium(
         ? hydroxide
         : s.b === "CO3"
           ? co3Free
-          : nonAcidSolidsIonTotal(s.b);
+          : s.b === "SO4"
+            ? (speciation.SO4 ?? 0) / volumeMl
+            : nonAcidSolidsIonTotal(s.b);
     const iap =
       Math.pow(gammaOf(s.za) * Math.max(0, aConc), s.x) *
       Math.pow(gammaOf(s.zb) * Math.max(0, bConc), s.y);
@@ -853,6 +1012,21 @@ export function equilibrate(
   temp = 25,
 ) {
   const pool = { ...quantities };
+  // Quantities conserve formal acid equivalents. Only unprotonated sulfate
+  // contributes to Q. Solve S = s + H_total*s/(Ka + s) in mmol.
+  const protons = quantities.H || 0;
+  const k = volumeMl * G.acids.bisulfate;
+  function freeIon(id: string, total: number) {
+    if (id !== "SO4" || !protons || !total) return total;
+    const b = k + protons - total;
+    const root = Math.hypot(b, 2 * Math.sqrt(total * k));
+    return b >= 0 ? (2 * total * k) / (root + b) : (root - b) / 2;
+  }
+  function analyticalIon(id: string, free: number) {
+    return id === "SO4" && protons && Number.isFinite(free)
+      ? free + (protons * free) / (k + free)
+      : free;
+  }
   const possible = new Set(Object.keys(quantities));
   for (const solidDef of G.solids) {
     if (quantities[solidDef.id]) {
@@ -874,10 +1048,11 @@ export function equilibrate(
           ((pool[solidDef.a] || 0) - delta * cationCoeff) / volumeMl,
         ) **
           cationCoeff *
-        Math.max(
-          0,
-          ((pool[solidDef.b] || 0) - delta * anionCoeff) / volumeMl,
-        ) **
+        (freeIon(
+          solidDef.b,
+          Math.max(0, (pool[solidDef.b] || 0) - delta * anionCoeff),
+        ) /
+          volumeMl) **
           anionCoeff;
       return {
         ...solidDef,
@@ -914,9 +1089,13 @@ export function equilibrate(
       const freeOther = (freeShared: number) =>
         Math.min(
           totalOther,
-          volumeMl *
-            (solidDef.ksp / (freeShared / volumeMl) ** sharedCoeff) **
-              (1 / otherCoeff),
+          analyticalIon(
+            otherIon,
+            volumeMl *
+              (solidDef.ksp /
+                (freeIon(sharedIon, freeShared) / volumeMl) ** sharedCoeff) **
+                (1 / otherCoeff),
+          ),
         );
       return {
         solidDef,

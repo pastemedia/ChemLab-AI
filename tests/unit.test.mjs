@@ -1678,3 +1678,122 @@ test("an imported carboxylic acid evolves CO2 with bicarbonate and retains its c
   assert.equal(v.q["conjugate:" + acid.id], 1);
   assert.ok(v.steps.some((s) => s.kind === "Gas evolution"));
 });
+
+test("sulfuric acid second dissociation matches the independent quadratic over dilution", () => {
+  const ka = 0.012;
+  for (const c of [0.001, 0.01, 0.1, 0.2]) {
+    const v = make();
+    dispenseCustomReagent(v, importedStock(1118, { concentration: c }), 10);
+    v.temp = 25;
+    // x = free sulfate, Ka = x(c+x)/(c-x)
+    const x = (Math.sqrt((c + ka) ** 2 + 4 * c * ka) - (c + ka)) / 2;
+    const eq = aqueous(v),
+      coupled = solveCoupledEquilibrium(v, { useActivities: false });
+    assert.ok(Math.abs(eq.hydrogen - c - x) < 1e-10);
+    assert.ok(Math.abs(eq.sulfate - x) < 1e-10);
+    assert.ok(Math.abs(eq.bisulfate + x - c) < 1e-10);
+    assert.ok(Math.abs(coupled.ph + Math.log10(c + x)) < 1e-8);
+    assert.ok(
+      Math.abs(coupled.speciation.HSO4 + coupled.speciation.SO4 - 10 * c) <
+        1e-10,
+    );
+  }
+});
+test("acid suppresses calcium sulfate precipitation until enough free sulfate is present", () => {
+  const sample = { temp: 25, ml: 10, q: { Ca: 0.1, SO4: 0.1, H: 1, Cl: 1 } };
+  const result = AlchemistEngine.evaluate(sample);
+  assert.equal(result.q["CaSO₄_s"], undefined);
+  assert.ok(
+    solveCoupledEquilibrium(sample, { useActivities: false }).saturationIndices[
+      "CaSO₄_s"
+    ] < 0,
+  );
+  const saturated = AlchemistEngine.evaluate({
+    ...sample,
+    q: { ...sample.q, Ca: 0.3, Cl: 1.4 },
+  });
+  assert.ok(saturated.q["CaSO₄_s"] > 0);
+  assert.ok(
+    Math.abs((saturated.q.Ca / 10) * aqueous(saturated).sulfate - 2.4e-5) <
+      1e-11,
+  );
+});
+test("carboxylate speciation conserves acid, including after complete formal neutralisation", () => {
+  const v = make(),
+    stock = importedStock(1032);
+  dispenseCustomReagent(v, stock, 10);
+  for (const n of [0, 5, 5]) {
+    if (n) dose(v, "NaOH", n);
+    const eq = solveCoupledEquilibrium(v);
+    const ha = eq.speciation[stock.id],
+      a = eq.speciation["conjugate:" + stock.id];
+    assert.ok(ha > 0 && a > 0);
+    assert.ok(Math.abs(ha + a - 1) < 1e-9);
+    assert.ok(
+      Math.abs(eq.activityPh - 4.874 - Math.log10((eq.gamma1 * a) / ha)) < 1e-7,
+    );
+  }
+});
+test("hydrogen peroxide uses its weak-acid pKa and conserves both forms", () => {
+  const v = make();
+  dispenseCustomReagent(v, importedStock(784), 10);
+  v.temp = 25;
+  const eq = solveCoupledEquilibrium(v);
+  assert.ok(Math.abs(ph(v) - 6.3) < 0.01);
+  assert.ok(Math.abs(eq.speciation.HO2 + eq.speciation["ref:H2O2"] - 1) < 1e-9);
+});
+test("ferrous carbonate and hydroxide coexist at their respective solubility products", () => {
+  const v = make();
+  dispenseCustomReagent(v, importedStock(24393), 10);
+  dispenseCustomReagent(v, importedStock(10340), 10);
+  const eq = solveCoupledEquilibrium(v);
+  assert.ok(eq.converged);
+  for (const id of ["FeCO₃_s", "Fe(OH)₂_s"]) {
+    assert.ok(eq.solids[id] > 0);
+    assert.ok(Math.abs(eq.saturationIndices[id]) < 1e-6);
+  }
+  assert.ok(
+    Math.abs(
+      eq.speciation.Fe + eq.solids["FeCO₃_s"] + eq.solids["Fe(OH)₂_s"] - 1,
+    ) < 1e-8,
+  );
+});
+test("inert stocks don't cause false reactions and inconsistent PubChem charges are rejected", () => {
+  const v = make();
+  dispenseCustomReagent(v, importedStock(5234), 10);
+  dispenseCustomReagent(v, importedStock(24434), 10);
+  assert.equal(v.status, "unchanged");
+  assert.match(v.last, /No net reaction/);
+  assert.throws(
+    () =>
+      prepareImport(undefined, {
+        ...compounds.PropertyTable.Properties.find((c) => c.CID === 5234),
+        Charge: 1,
+      }),
+    /charge/,
+  );
+});
+
+test("changed structures cannot inherit reaction rules or pKa from stale PubChem metadata", () => {
+  const v = make();
+  const stock = importedStock(1032, {
+    name: "Changed propionic acid",
+    smiles: "CC(=O)OC",
+    pka: [4.874],
+  });
+  dispenseCustomReagent(v, stock, 10);
+  assert.equal(v.status, "unknown");
+  assert.ok(v.notes.some((n) => n.includes("differs from the PubChem record")));
+  assert.ok(Math.abs(ph(v) - pKw(v.temp) / 2) < 1e-8);
+});
+test("manual acid constants remain pH-only for unsupported neutral molecular imports", () => {
+  const v = make();
+  const stock = importedStock(222656, {
+    name: "User malic acid",
+    pka: [3.4, 5.11],
+  });
+  dispenseCustomReagent(v, stock, 10);
+  assert.equal(v.status, "unknown");
+  assert.ok(ph(v) > 2 && ph(v) < 2.4);
+  assert.ok(v.notes.some((n) => n.includes("pH only")));
+});

@@ -6,7 +6,7 @@ export type ImportedModel =
   | { kind: "electrolyte"; products: string[]; reason: string }
   | { kind: "known"; species: string; reason: string }
   | { kind: "acid"; pKa: number; reason: string }
-  | { kind: "unsupported"; reason: string };
+  | { kind: "unsupported"; reason: string; manualAcid?: boolean };
 
 // Only discrete, recognized SMILES fragments. Do not infer connectivity from a formula.
 const fragments = new Map(
@@ -82,6 +82,15 @@ export function inferImportedModel(
     return unsupported("This prediction requires a dissolved aqueous stock.");
   const { counts, charge } = parseFormula(r.formula);
   const smiles = r.smiles ?? "";
+  const source = r.properties?.["PubChem stock SMILES"];
+  const formalCharge = r.properties?.["PubChem Charge"];
+  if (
+    (source && source !== smiles) ||
+    (formalCharge !== undefined && Number(formalCharge) !== charge)
+  )
+    return unsupported(
+      "The saved structure or charge differs from the PubChem record. Reimport the compound.",
+    );
   if (charge || !smiles)
     return unsupported(
       "A supported neutral structure with its counterions is required.",
@@ -116,15 +125,20 @@ export function inferImportedModel(
     const c = products.find((id) => records.get(id)!.charge > 0);
     const a = products.find((id) => records.get(id)!.charge < 0);
     if (products.length === 2 && c && a && (acid || soluble(c, a))) {
+      const sulfateAcid = acid && a === "SO4";
       return {
         kind: "electrolyte",
         products,
         reason:
           origin +
-          (acid
-            ? "Strong acid model."
-            : "Charged fragments match a soluble salt or base.") +
-          " Assume complete aqueous dissociation into " +
+          (sulfateAcid
+            ? "First proton dissociates fully. The pH calculation partitions sulfate and bisulfate using Ka₂ ≈ " +
+              records.get("HSO4")!.properties.Ka +
+              ". Formal acid equivalents are "
+            : (acid
+                ? "Strong acid model."
+                : "Charged fragments match a soluble salt or base.") +
+              " Assume complete aqueous dissociation into ") +
           parts.map((id) => records.get(id)!.formula).join(" + ") +
           ". Atom counts and charge match.",
       };
@@ -173,6 +187,22 @@ export function inferImportedModel(
           "). Model one transferable proton per molecule.",
       };
     }
+  }
+  // Preserve the explicit weak-acid option for neutral molecular stocks.
+  // Do not invent structures for the deprotonated forms.
+  if (
+    r.pka?.length &&
+    r.pka.length <= 3 &&
+    r.pka.length <= (counts.H ?? 0) &&
+    !smiles.includes(".") &&
+    r.pka.every((p, i) => i === 0 || p > r.pka![i - 1])
+  ) {
+    return {
+      kind: "unsupported",
+      manualAcid: true,
+      reason:
+        "User-supplied weak-acid pKₐ values affect pH only. No validated reaction pathway for this structure.",
+    };
   }
   return unsupported(
     "No validated aqueous rule for this structure and its available constants. Reactivity is unknown.",

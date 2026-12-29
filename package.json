@@ -7,6 +7,7 @@
   },
   "scripts": {
     "test": "node tests/unit.test.mjs",
+    "test:pubchem": "node tests/pubchem-audit.mjs",
     "test:py": "pytest server/test_analyze.py",
     "typecheck": "tsc --noEmit",
     "dev": "vite --host 0.0.0.0 --port 3000 --strictPort",

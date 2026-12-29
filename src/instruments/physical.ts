@@ -231,6 +231,8 @@ export function estimateConductivity(
       IONIC_CONDUCTIVITY.OH * eq.hydroxide +
       IONIC_CONDUCTIVITY.NH4 * eq.ammonium +
       IONIC_CONDUCTIVITY.Ac * eq.acetate +
+      IONIC_CONDUCTIVITY.SO4 * eq.sulfate +
+      IONIC_CONDUCTIVITY.HSO4 * eq.bisulfate +
       IONIC_CONDUCTIVITY.HCO3 * eq.bicarbonate +
       IONIC_CONDUCTIVITY.CO3 * eq.carbonate;
 
@@ -255,7 +257,10 @@ export function analyzePhConductivity(
     maskName,
     report,
   } = ctx;
-  const ionicStrength = eq?.ionicStrength ?? 0;
+  const coupled = eq && eq.waterMl > 0 ? getCoupled() : null;
+  const ionicStrength = coupled?.converged
+    ? coupled.ionicStrength
+    : (eq?.ionicStrength ?? 0);
   const conductivityMsCm = estimateConductivity(eq, dissolvedEntries);
   const rows: InstrumentRow[] = [
     {
@@ -267,14 +272,14 @@ export function analyzePhConductivity(
     },
     {
       name: "Activity pH (Davies)",
-      detail: eq
-        ? `−log₁₀(γ₁·[H⁺]) · γ₁=${eq.gamma1.toFixed(3)}, γ₂=${eq.gamma2.toFixed(3)}`
-        : "No aqueous phase",
-      value: eq ? eq.activityPh.toFixed(2) : "—",
+      detail: coupled?.converged
+        ? `−log₁₀(γ₁·[H⁺]) · γ₁=${coupled.gamma1.toFixed(3)}, γ₂=${coupled.gamma2.toFixed(3)}`
+        : "No converged aqueous result",
+      value: coupled?.converged ? coupled.activityPh.toFixed(2) : "—",
     },
     {
       name: "[H⁺] / [OH⁻]",
-      detail: "Equilibrated molarities",
+      detail: "Ideal equilibrium concentrations",
       value: eq ? `${fmt(eq.hydrogen)} / ${fmt(eq.hydroxide)} M` : "—",
     },
     {
@@ -289,8 +294,29 @@ export function analyzePhConductivity(
     },
   ];
 
-  const coupled = eq && eq.waterMl > 0 ? getCoupled() : null;
-  if (coupled && !vessel.mystery) {
+  if (coupled && !coupled.converged)
+    rows.push({
+      name: "Equilibrium",
+      detail:
+        "The solver did not converge. Saturation indices and complexes are withheld.",
+      value: "Uncertain",
+    });
+  if (coupled?.converged && !vessel.mystery) {
+    for (const [id, amount] of Object.entries(coupled.speciation)) {
+      if (
+        id === "HSO4" ||
+        id === "SO4" ||
+        id === "HO2" ||
+        id.startsWith("conjugate:") ||
+        records.get(id)?.importedModel?.kind === "acid"
+      ) {
+        rows.push({
+          name: nameOf(id),
+          detail: "Coupled equilibrium · dissolved",
+          value: fmt(amount) + " mmol",
+        });
+      }
+    }
     const siEntries = Object.entries(coupled.saturationIndices).filter(
       ([, si]) => Number.isFinite(si),
     );
@@ -325,12 +351,15 @@ export function analyzePhConductivity(
         label: "pH (ideal)",
         value: currentPh !== null ? currentPh.toFixed(2) : "—",
       },
-      { label: "pH (Davies)", value: eq ? eq.activityPh.toFixed(2) : "—" },
+      {
+        label: "pH (Davies)",
+        value: coupled?.converged ? coupled.activityPh.toFixed(2) : "—",
+      },
       { label: "Conductivity", value: `${fmt(conductivityMsCm, 2)} mS/cm` },
     ],
     rows,
     [
-      "Uses equilibrated [H⁺], [OH⁻], [NH₄⁺], [Ac⁻], [HCO₃⁻], and [CO₃²⁻] once without double-counting, plus Davies activity coefficients (I ≤ 0.5 M) and coupled saturation indices (SI).",
+      "Ideal pH and conductivity use dissolved analytical totals with acid–base equilibrium. Davies pH and saturation indices include coupled solid and complex equilibria. Activity corrections are capped at I = 0.5 M.",
     ],
   );
 }

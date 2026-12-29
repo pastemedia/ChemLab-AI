@@ -45,6 +45,8 @@ export const species: Record<string, string> = {
   Cl: "Cl⁻",
   K: "K⁺",
   SO4: "SO₄²⁻",
+  HSO4: "HSO₄⁻",
+  HO2: "HO₂⁻",
   Cu: "Cu²⁺",
   NO3: "NO₃⁻",
   Ag: "Ag⁺",
@@ -90,7 +92,7 @@ export const potentials: Record<string, number> = {
   Ag: 0.8,
 };
 
-export const acids = { acetate: 1.8e-5, carbonate: 4.7e-11 };
+export const acids = { bisulfate: 0.012, acetate: 1.8e-5, carbonate: 4.7e-11 };
 
 export const windows: Record<string, number[]> = {
   PhPh: [8.2, 10],
@@ -149,6 +151,8 @@ export const ions: Record<string, string> = {
   I: "Iodide",
   NO3: "Nitrate",
   SO4: "Sulfate",
+  HSO4: "Hydrogen sulfate",
+  HO2: "Hydroperoxide",
   CO3: "Carbonate",
   HCO3: "Bicarbonate",
   MnO4: "Permanganate",
@@ -325,6 +329,7 @@ for (const [id, ionName] of Object.entries(ions)) {
   if (id in potentials) {
     entry.properties["Reduction potential"] = potentials[id] + " V vs SHE";
   }
+  if (id === "HSO4") entry.properties.Ka = String(acids.bisulfate);
   if (id === "Ac") entry.properties["Kb"] = String(1e-14 / acids.acetate);
   if (id === "CO3") {
     entry.properties["Kb"] = (1e-14 / acids.carbonate).toPrecision(3);

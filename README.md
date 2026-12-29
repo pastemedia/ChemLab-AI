@@ -78,6 +78,7 @@ While activity corrections, complexation, van 't Hoff `Ksp(T)`, coupled equilibr
 
 - `npm run typecheck` — TypeScript check (`tsc --noEmit`)
 - `npm run format:check` — Prettier formatting check
+- `npm run test:pubchem` — Rebuild imported stocks using RDKit and check supported pairs in both orders. See the [reaction accuracy audit](PUBCHEM_AUDIT.md) for scope, calculations and limitations.
 - `npm test` — Node unit test suite (`tests/unit.test.mjs`) covering stoichiometry, coupled equilibrium, kinetics, instruments, synthesis, NMR, and mystery masking
 - `npm run build` — Production build with vendor and lazy-modal code splitting
 - `npm run benchmark` — Pairwise bench evaluation performance benchmark

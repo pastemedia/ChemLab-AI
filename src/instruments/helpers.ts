@@ -34,6 +34,7 @@ export const IONIC_CONDUCTIVITY: Record<string, number> = {
   I: 76.8,
   NO3: 71.5,
   SO4: 160.0,
+  HSO4: 50, // approximate limiting ionic conductivity at 25 °C
   CO3: 138.6,
   HCO3: 44.5,
   Ac: 40.9,
@@ -192,6 +193,7 @@ export const SPECIFIC_ROTATION: Record<string, number> = {
 };
 
 export const SKIP_EQUILIBRATED_IONS = new Set([
+  "SO4",
   "H",
   "OH",
   "NH4",

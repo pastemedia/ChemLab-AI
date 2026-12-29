@@ -229,7 +229,11 @@ export function registerCustomReagent(reagent: CustomReagent) {
     registerCustomWeakAcid(entry.id, []);
     for (const id of importedModel.products)
       entry.links.push({ id, label: "Dissociates into" });
-  } else if (reagent.pka?.length && reagent.unit !== "solid") {
+  } else if (
+    (!importedModel || importedModel.manualAcid) &&
+    reagent.pka?.length &&
+    reagent.unit !== "solid"
+  ) {
     registerCustomWeakAcid(
       reagent.id,
       reagent.pka.map((p) => 10 ** -p),
