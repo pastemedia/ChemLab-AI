@@ -25,6 +25,8 @@ try {
   });
 
   await page.goto(url);
+  await page.getByTitle("Reset lab").click();
+  await page.getByText("Restore sample solutions", { exact: true }).click();
   await page.locator(".bench canvas").waitFor();
 
   const click = (name) =>

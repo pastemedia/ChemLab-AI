@@ -1,3 +1,6 @@
+import type { CompoundDraft } from "../../compoundData.ts";
+import { removeCustomEntry } from "../../graph.ts";
+import { inferImportedModel } from "../../importedChemistry.ts";
 import React, { useMemo, useState } from "react";
 import { FlaskConical, Plus, Trash2 } from "lucide-react";
 import type { Vessel } from "../../chemistry.ts";
@@ -15,12 +18,18 @@ import { parseFormula } from "../../formula.ts";
 
 export function CustomReagentModal({
   lab,
+  draft,
+  stockId,
+  graph,
   selectedVessel,
   onSetLab,
   onEditLab,
   onShowToast,
 }: {
   lab: Lab;
+  draft?: CompoundDraft;
+  stockId: string;
+  graph: (id: string) => void;
   selectedVessel: Vessel;
   onSetLab: (lab: Lab) => void;
   onEditLab: (
@@ -29,9 +38,9 @@ export function CustomReagentModal({
   ) => void;
   onShowToast: (msg: string) => void;
 }) {
-  const [name, setName] = useState("");
-  const [formula, setFormula] = useState("");
-  const [smiles, setSmiles] = useState("");
+  const [name, setName] = useState(draft?.name ?? "");
+  const [formula, setFormula] = useState(draft?.formula ?? "");
+  const [smiles, setSmiles] = useState(draft?.smiles ?? "");
   const [unit, setUnit] = useState<ConcentrationUnit>("M");
   const [concentration, setConcentration] = useState("0.10");
   const [density, setDensity] = useState("1.00");
@@ -63,7 +72,11 @@ export function CustomReagentModal({
         .map((s) => s.trim())
         .filter(Boolean)
         .map(Number);
-      const draft = createCustomReagent({
+      const stock = createCustomReagent({
+        properties:
+          draft?.formula === formula && (draft.smiles ?? "") === smiles
+            ? draft.properties
+            : undefined,
         name,
         formula,
         smiles,
@@ -75,11 +88,15 @@ export function CustomReagentModal({
         color,
         lotNumber,
       });
-      return computePrepRecipe(draft, Math.max(0.1, Number(targetVol) || 100));
+      return {
+        ...computePrepRecipe(stock, Math.max(0.1, Number(targetVol) || 100)),
+        prediction: inferImportedModel(stock)?.reason,
+      };
     } catch {
       return null;
     }
   }, [
+    draft,
     name,
     formula,
     smiles,
@@ -103,6 +120,10 @@ export function CustomReagentModal({
         .filter(Boolean)
         .map(Number);
       const reagent = createCustomReagent({
+        properties:
+          draft?.formula === formula && (draft.smiles ?? "") === smiles
+            ? draft.properties
+            : undefined,
         name,
         formula,
         smiles,
@@ -114,6 +135,10 @@ export function CustomReagentModal({
         color,
         lotNumber,
       });
+      if (lab.customReagents.some((r) => r.id === reagent.id))
+        throw Error(
+          "That stock already exists. Choose a distinct name or dispense the saved stock.",
+        );
       registerCustomReagent(reagent);
       const next = [
         ...lab.customReagents.filter((item) => item.id !== reagent.id),
@@ -127,6 +152,10 @@ export function CustomReagentModal({
           ...lab.log,
         ],
       });
+      if (draft) {
+        graph(reagent.id);
+        return;
+      }
       setName("");
       setFormula("");
       setSmiles("");
@@ -160,140 +189,154 @@ export function CustomReagentModal({
         bench prep recipes.
       </p>
 
-      <form className="tool-form" onSubmit={handleSave}>
-        <div className="tool-grid">
-          <label>
-            Reagent name
-            <input
-              aria-label="Custom reagent name"
-              placeholder="e.g. Formic acid"
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              required
-            />
-          </label>
-          <label>
-            Formula {previewMass && <small>({previewMass})</small>}
-            <input
-              aria-label="Custom reagent formula"
-              placeholder="e.g. HCOOH"
-              value={formula}
-              onChange={(event) => setFormula(event.target.value)}
-              required
-            />
-          </label>
-          <label>
-            Stock unit
-            <select
-              aria-label="Custom reagent unit"
-              value={unit}
-              onChange={(event) =>
-                setUnit(event.target.value as ConcentrationUnit)
-              }
-            >
-              <option value="M">Molarity (mol/L)</option>
-              <option value="mg/mL">mg/mL</option>
-              <option value="wt%">wt% aqueous</option>
-              <option value="solid">Solid (mmol)</option>
-              <option value="pure_liquid">Pure liquid (neat)</option>
-            </select>
-          </label>
-          {unit !== "solid" && unit !== "pure_liquid" && (
+      {draft && (
+        <p>
+          Review the imported identity. The concentration and density below are
+          editable stock assumptions. Changing formula or SMILES detaches the
+          imported properties.
+        </p>
+      )}
+      {previewRecipe?.prediction && (
+        <p>
+          <strong>Alchemist prediction</strong> · {previewRecipe.prediction}
+        </p>
+      )}
+      {!stockId && (
+        <form className="tool-form" onSubmit={handleSave}>
+          <div className="tool-grid">
             <label>
-              Concentration ({unit})
+              Reagent name
               <input
-                aria-label="Custom reagent concentration"
-                type="number"
-                step="any"
-                min="0.0001"
-                value={concentration}
-                onChange={(event) => setConcentration(event.target.value)}
+                aria-label="Custom reagent name"
+                placeholder="e.g. Formic acid"
+                value={name}
+                onChange={(event) => setName(event.target.value)}
                 required
               />
             </label>
-          )}
-          <label>
-            Density (g/mL)
-            <input
-              aria-label="Custom reagent density"
-              type="number"
-              step="any"
-              min="0.05"
-              value={density}
-              onChange={(event) => setDensity(event.target.value)}
-            />
-          </label>
-          <label>
-            pKₐ (optional, comma-sep)
-            <input
-              aria-label="Custom reagent pKa"
-              placeholder="e.g. 3.75"
-              value={pkaText}
-              onChange={(event) => setPkaText(event.target.value)}
-            />
-          </label>
-          <label>
-            Ksp (optional)
-            <input
-              aria-label="Custom reagent Ksp"
-              placeholder="e.g. 1.8e-10"
-              value={kspText}
-              onChange={(event) => setKspText(event.target.value)}
-            />
-          </label>
-          <label>
-            SMILES (optional)
-            <input
-              aria-label="Custom reagent SMILES"
-              placeholder="e.g. O=CO"
-              value={smiles}
-              onChange={(event) => setSmiles(event.target.value)}
-            />
-          </label>
-          <label>
-            Lot # (optional)
-            <input
-              aria-label="Custom reagent lot"
-              placeholder="LOT-2026-001"
-              value={lotNumber}
-              onChange={(event) => setLotNumber(event.target.value)}
-            />
-          </label>
-          <label>
-            Prep target volume (mL)
-            <input
-              aria-label="Prep target volume"
-              type="number"
-              step="any"
-              min="0.1"
-              value={targetVol}
-              onChange={(event) => setTargetVol(event.target.value)}
-            />
-          </label>
-          <label>
-            Bottle color
-            <input
-              type="color"
-              value={color}
-              onChange={(event) => setColor(event.target.value)}
-              style={{ height: 38, padding: 2 }}
-            />
-          </label>
-        </div>
-
-        {previewRecipe && (
-          <div className="recipe-card">
-            <FlaskConical size={16} />
-            <span>{previewRecipe.summary}</span>
+            <label>
+              Formula {previewMass && <small>({previewMass})</small>}
+              <input
+                aria-label="Custom reagent formula"
+                placeholder="e.g. HCOOH"
+                value={formula}
+                onChange={(event) => setFormula(event.target.value)}
+                required
+              />
+            </label>
+            <label>
+              Stock unit
+              <select
+                aria-label="Custom reagent unit"
+                value={unit}
+                onChange={(event) =>
+                  setUnit(event.target.value as ConcentrationUnit)
+                }
+              >
+                <option value="M">Molarity (mol/L)</option>
+                <option value="mg/mL">mg/mL</option>
+                <option value="wt%">wt% aqueous</option>
+                <option value="solid">Solid (mmol)</option>
+                <option value="pure_liquid">Pure liquid (neat)</option>
+              </select>
+            </label>
+            {unit !== "solid" && unit !== "pure_liquid" && (
+              <label>
+                Concentration ({unit})
+                <input
+                  aria-label="Custom reagent concentration"
+                  type="number"
+                  step="any"
+                  min="0.0001"
+                  value={concentration}
+                  onChange={(event) => setConcentration(event.target.value)}
+                  required
+                />
+              </label>
+            )}
+            <label>
+              Density (g/mL)
+              <input
+                aria-label="Custom reagent density"
+                type="number"
+                step="any"
+                min="0.05"
+                value={density}
+                onChange={(event) => setDensity(event.target.value)}
+              />
+            </label>
+            <label>
+              pKₐ (optional, comma-sep)
+              <input
+                aria-label="Custom reagent pKa"
+                placeholder="e.g. 3.75"
+                value={pkaText}
+                onChange={(event) => setPkaText(event.target.value)}
+              />
+            </label>
+            <label>
+              Ksp (optional)
+              <input
+                aria-label="Custom reagent Ksp"
+                placeholder="e.g. 1.8e-10"
+                value={kspText}
+                onChange={(event) => setKspText(event.target.value)}
+              />
+            </label>
+            <label>
+              SMILES (optional)
+              <input
+                aria-label="Custom reagent SMILES"
+                placeholder="e.g. O=CO"
+                value={smiles}
+                onChange={(event) => setSmiles(event.target.value)}
+              />
+            </label>
+            <label>
+              Lot # (optional)
+              <input
+                aria-label="Custom reagent lot"
+                placeholder="LOT-2026-001"
+                value={lotNumber}
+                onChange={(event) => setLotNumber(event.target.value)}
+              />
+            </label>
+            <label>
+              Prep target volume (mL)
+              <input
+                aria-label="Prep target volume"
+                type="number"
+                step="any"
+                min="0.1"
+                value={targetVol}
+                onChange={(event) => setTargetVol(event.target.value)}
+              />
+            </label>
+            <label>
+              Bottle color
+              <input
+                type="color"
+                value={color}
+                onChange={(event) => setColor(event.target.value)}
+                style={{ height: 38, padding: 2 }}
+              />
+            </label>
           </div>
-        )}
-        {error && <p className="grade-fail">{error}</p>}
 
-        <button className="primary" type="submit" style={{ width: "auto" }}>
-          <Plus size={16} />
-          Save custom reagent
-        </button>
-      </form>
+          {previewRecipe && (
+            <div className="recipe-card">
+              <FlaskConical size={16} />
+              <span>{previewRecipe.summary}</span>
+            </div>
+          )}
+          {error && <p className="grade-fail">{error}</p>}
+
+          <button className="primary" type="submit" style={{ width: "auto" }}>
+            <Plus size={16} />
+            Save custom reagent
+          </button>
+        </form>
+      )}
 
       <h3>Saved custom reagents ({lab.customReagents.length})</h3>
       {!lab.customReagents.length ? (
@@ -303,72 +346,85 @@ export function CustomReagentModal({
         </p>
       ) : (
         <div className="tool-list">
-          {lab.customReagents.map((reagent) => {
-            const molarity = computeCustomMolarity(reagent);
-            const amtUnit = reagent.unit === "solid" ? "mmol" : "mL";
-            return (
-              <article key={reagent.id} className="tool-row">
-                <div>
-                  <b>
-                    <span
-                      className="swatch-dot"
-                      style={{ background: reagent.color }}
+          {lab.customReagents
+            .filter((r) => !stockId || r.id === stockId)
+            .map((reagent) => {
+              const molarity = computeCustomMolarity(reagent);
+              const amtUnit = reagent.unit === "solid" ? "mmol" : "mL";
+              return (
+                <article key={reagent.id} className="tool-row">
+                  <div>
+                    <b>
+                      <span
+                        className="swatch-dot"
+                        style={{ background: reagent.color }}
+                      />
+                      {reagent.name} · {reagent.formula}
+                    </b>
+                    <p>
+                      {reagent.molarMass.toFixed(3)} g/mol ·{" "}
+                      {reagent.unit === "solid"
+                        ? "Solid stock"
+                        : `${molarity.toFixed(4)} M`}
+                      {reagent.pka?.length
+                        ? ` · pKₐ ${reagent.pka.join(", ")}`
+                        : ""}
+                      {reagent.lotNumber ? ` · ${reagent.lotNumber}` : ""}
+                    </p>
+                  </div>
+                  <div className="quick" style={{ margin: 0 }}>
+                    <input
+                      aria-label={`Dispense amount for ${reagent.name}`}
+                      type="number"
+                      step="any"
+                      min="0.01"
+                      placeholder={reagent.unit === "solid" ? "1" : "25"}
+                      value={dispenseAmounts[reagent.id] ?? ""}
+                      onChange={(event) =>
+                        setDispenseAmounts((prev) => ({
+                          ...prev,
+                          [reagent.id]: event.target.value,
+                        }))
+                      }
+                      style={{ width: 80 }}
                     />
-                    {reagent.name} · {reagent.formula}
-                  </b>
-                  <p>
-                    {reagent.molarMass.toFixed(3)} g/mol ·{" "}
-                    {reagent.unit === "solid"
-                      ? "Solid stock"
-                      : `${molarity.toFixed(4)} M`}
-                    {reagent.pka?.length
-                      ? ` · pKₐ ${reagent.pka.join(", ")}`
-                      : ""}
-                    {reagent.lotNumber ? ` · ${reagent.lotNumber}` : ""}
-                  </p>
-                </div>
-                <div className="quick" style={{ margin: 0 }}>
-                  <input
-                    aria-label={`Dispense amount for ${reagent.name}`}
-                    type="number"
-                    step="any"
-                    min="0.01"
-                    placeholder={reagent.unit === "solid" ? "1" : "25"}
-                    value={dispenseAmounts[reagent.id] ?? ""}
-                    onChange={(event) =>
-                      setDispenseAmounts((prev) => ({
-                        ...prev,
-                        [reagent.id]: event.target.value,
-                      }))
-                    }
-                    style={{ width: 80 }}
-                  />
-                  <button
-                    type="button"
-                    className="primary"
-                    style={{ width: "auto", margin: 0 }}
-                    onClick={() => handleDispense(reagent)}
-                  >
-                    Dispense ({amtUnit})
-                  </button>
-                  <button
-                    type="button"
-                    title={`Delete ${reagent.name}`}
-                    onClick={() =>
-                      onSetLab({
-                        ...lab,
-                        customReagents: lab.customReagents.filter(
-                          (item) => item.id !== reagent.id,
-                        ),
-                      })
-                    }
-                  >
-                    <Trash2 size={15} />
-                  </button>
-                </div>
-              </article>
-            );
-          })}
+                    <button
+                      type="button"
+                      className="primary"
+                      style={{ width: "auto", margin: 0 }}
+                      onClick={() => handleDispense(reagent)}
+                    >
+                      Dispense ({amtUnit})
+                    </button>
+                    <button type="button" onClick={() => graph(reagent.id)}>
+                      ChemGraph
+                    </button>
+                    <button
+                      type="button"
+                      disabled={
+                        lab.items.some(
+                          (v) =>
+                            v.q[reagent.id] > 0 ||
+                            v.q["conjugate:" + reagent.id] > 0,
+                        ) || !!stockId
+                      }
+                      title={`Delete ${reagent.name}`}
+                      onClick={() => {
+                        removeCustomEntry(reagent.id);
+                        onSetLab({
+                          ...lab,
+                          customReagents: lab.customReagents.filter(
+                            (item) => item.id !== reagent.id,
+                          ),
+                        });
+                      }}
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
         </div>
       )}
     </section>

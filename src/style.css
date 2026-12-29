@@ -1741,3 +1741,289 @@ dialog p[role="status"] {
     align-items: stretch;
   }
 }
+.trial {
+  display: grid;
+  grid-template-columns: minmax(220px, 0.85fr) minmax(0, 1.7fr);
+  gap: 22px;
+  margin-top: 19px;
+}
+.trial form {
+  background: #f5f4fc;
+  padding: 16px;
+  border-radius: 15px;
+  min-width: 0;
+}
+.trial fieldset {
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.trial label,
+.trial small {
+  font-size: 12px;
+  display: block;
+  color: #555870;
+  line-height: 1.55;
+  min-width: 0;
+}
+.trial label {
+  font-weight: 600;
+}
+.trial input,
+.trial select {
+  margin-top: 4px;
+  background: white;
+  width: 100%;
+  padding: 9px;
+  min-width: 0;
+  font-size: 13px;
+  border: 1px solid #dfddeb;
+  border-radius: 9px;
+}
+.runFields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.trial .between select {
+  max-width: 53%;
+}
+.trial .quick {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.trial .quick button,
+.trial .fileBtn {
+  padding: 8px;
+  border-radius: 8px;
+  background: #ede9ff;
+  color: #583abc;
+  cursor: pointer;
+  font-weight: 600;
+  text-align: center;
+  font-size: 12px;
+  flex: auto;
+}
+.trial .fileBtn {
+  position: relative;
+  overflow: hidden;
+}
+.trial .fileBtn:focus-within {
+  outline: 2px solid var(--purple);
+}
+.trial .fileBtn input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+  margin: 0;
+}
+.trial fieldset .quick,
+.inside .trial fieldset button.primary {
+  margin: 0;
+}
+.runChart {
+  width: 100%;
+  height: auto;
+  background: #fafafd;
+  border-radius: 12px;
+  font: 12px "Inter Variable";
+  fill: #555870;
+}
+.runEmpty {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  align-content: center;
+  padding: 32px 12%;
+  background: linear-gradient(#f6f5ff, #f8fafc);
+  border-radius: 16px;
+  margin: 16px 0;
+  min-height: 290px;
+}
+.runEmpty div {
+  width: 64px;
+  height: 80px;
+  border: 3px solid #adabca;
+  border-top: 0;
+  border-radius: 0 0 12px 12px;
+  box-shadow: inset 8px 0 #ffffff80;
+}
+.trial summary {
+  cursor: pointer;
+  color: #59469c;
+}
+.trial .pinned {
+  color: #148979;
+  font-size: 12px;
+}
+.playback,
+.statsRun {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0;
+}
+.playback select {
+  width: 72px;
+}
+.playback input {
+  padding: 0;
+  accent-color: var(--purple);
+}
+.statsRun {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+.statsRun strong {
+  font-size: 16px;
+  padding-left: 8px;
+}
+@media (max-width: 1180px) {
+  header nav button span {
+    display: none;
+  }
+}
+@media (max-width: 680px) {
+  .trial {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .inside:has(.trial) {
+    padding: 15px;
+  }
+  .trial form {
+    padding: 12px;
+  }
+  .trial fieldset {
+    gap: 8px;
+  }
+  .runEmpty {
+    min-height: 150px;
+  }
+}
+@media (max-width: 510px) {
+  header .brand {
+    font-size: 0;
+    gap: 0;
+  }
+  header nav button,
+  header .actions button,
+  header .actions button.primary {
+    padding: 4px;
+    min-width: 30px;
+  }
+  header .actions {
+    gap: 1px;
+  }
+}
+.research-console {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr;
+  gap: 20px;
+  align-items: center;
+}
+.research-console label {
+  display: block;
+  font-size: 13px;
+  color: #454869;
+  margin: 8px 0;
+}
+.research-console label span {
+  display: flex;
+  justify-content: space-between;
+}
+.research-console label b {
+  color: var(--purple);
+  font-variant-numeric: tabular-nums;
+}
+.research-console input {
+  padding: 0;
+  accent-color: var(--purple);
+  width: 100%;
+  cursor: pointer;
+  margin: 6px 0;
+}
+.research-console select {
+  display: block;
+  margin-top: 4px;
+  padding: 7px;
+  width: 100%;
+}
+.scanModel,
+.scanFlat {
+  position: relative;
+  height: 256px;
+  background: radial-gradient(ellipse at top, #fafaff, #e3e5f8);
+  border-radius: 16px;
+  overflow: hidden;
+}
+.scanModel {
+  cursor: grab;
+  touch-action: none;
+}
+.scanModel:active {
+  cursor: grabbing;
+}
+.scanModel small {
+  position: absolute;
+  bottom: 9px;
+  left: 14px;
+  color: #56567c;
+  pointer-events: none;
+}
+.scanFlat {
+  display: grid;
+  place-items: center;
+  text-align: center;
+  color: #56567c;
+}
+@media (max-width: 680px) {
+  .research-console {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .scanModel {
+    height: 180px;
+  }
+  .scanFlat {
+    height: 70px;
+  }
+  .research-console label {
+    margin: 5px 0;
+  }
+}
+.cal-panel {
+  margin: 8px 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #f5f4fc;
+}
+.cal-panel summary {
+  color: #5536ab;
+  font-weight: 650;
+  cursor: pointer;
+}
+.cal-panel input {
+  width: 100%;
+  margin-top: 4px;
+}
+.cal-panel label {
+  min-width: 0;
+}
+.cal-panel .quick button {
+  background: white;
+  min-width: 96px;
+}
+.cal-panel p {
+  overflow-wrap: anywhere;
+}
+.structure p,
+.properties b,
+.properties span {
+  overflow-wrap: anywhere;
+}

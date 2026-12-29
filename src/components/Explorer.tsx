@@ -1,3 +1,5 @@
+import dataset from "../pubchem.json" with { type: "json" };
+import type { CompoundDraft } from "../compoundData.ts";
 import React, { useState } from "react";
 import {
   ArrowLeft,
@@ -7,16 +9,48 @@ import {
   Network,
   Search,
 } from "lucide-react";
-import { ChemGraph as G, nameOf, records, type Entry } from "../graph.ts";
+import { KINETICS_REACTIONS } from "../kinetics.ts";
+import {
+  PURE_LIQUID_PROPS,
+  ChemGraph as G,
+  nameOf,
+  records,
+  type Entry,
+} from "../graph.ts";
 import { parseFormula } from "../formula.ts";
 import type { Step } from "../engine.ts";
 import { StructureView } from "./StructureView.tsx";
 
-const allRecords = [...records.values()];
 const normalizeSearch = (text: string) =>
   text.trim().normalize("NFKC").toLowerCase().replace(/−/g, "-");
 const formatSig = (value: number) => Number(value.toPrecision(5));
 
+const kineticsSpecies: Record<string, string[]> = {
+  saponification: ["ref:CH3COOC2H5", "OH", "Ac", "ref:C2H5OH"],
+  esterification: ["HAc", "ref:C2H5OH", "ref:CH3COOC2H5"],
+  aspirin: ["ref:C7H6O3", "ref:C4H6O3", "ref:C9H8O4", "HAc"],
+  h2o2_decomp: ["ref:H2O2"],
+  zn_acid: ["Zn_s", "H", "Zn", "H2"],
+};
+function modelProperties(entry: Entry) {
+  const props: Record<string, string> = {};
+  const liquid = PURE_LIQUID_PROPS[entry.id];
+  if (liquid)
+    props["Liquid model"] =
+      liquid.density + " g/mL · bp " + liquid.bp + " °C · log P " + liquid.logP;
+  for (const r of KINETICS_REACTIONS)
+    if (kineticsSpecies[r.id]?.includes(entry.id)) {
+      props[r.name] =
+        r.equation +
+        " · Ea " +
+        r.eaKj +
+        " kJ/mol · A " +
+        r.preExp.toExponential(2) +
+        (r.order === 1 ? " s⁻¹" : " L mol⁻¹ s⁻¹") +
+        " · illustrative Arrhenius model";
+    }
+  return props;
+}
 const buildProperties = (entry: Entry): Record<string, string> => ({
   Formula: entry.formula,
   "Molar mass": formatSig(entry.mass) + " g/mol",
@@ -25,6 +59,7 @@ const buildProperties = (entry: Entry): Record<string, string> => ({
     .map(([symbol, count]) => symbol + " × " + count)
     .join(" · "),
   ...entry.properties,
+  ...modelProperties(entry),
 });
 
 function Compare({ first, second }: { first: Entry; second?: Entry }) {
@@ -53,7 +88,13 @@ function Compare({ first, second }: { first: Entry; second?: Entry }) {
   );
 }
 
-function CalculatorView({ go }: { go: (id: string) => void }) {
+function CalculatorView({
+  go,
+  load,
+}: {
+  go: (id: string) => void;
+  load: (d: CompoundDraft) => void;
+}) {
   const [input, setInput] = useState("CuSO4·5H2O");
   let result: ReturnType<typeof parseFormula> | undefined;
   let errorMessage = "";
@@ -93,8 +134,12 @@ function CalculatorView({ go }: { go: (id: string) => void }) {
               Explore {match.name}
             </button>
           )}
+          <button onClick={() => load({ name: input, formula: input })}>
+            Create stock from formula
+          </button>
           <p>
-            A formula gives composition. Only verified lab stocks can be mixed.
+            A formula gives composition. Unknown reaction pathways stay
+            unmodeled.
           </p>
         </>
       ) : (
@@ -105,13 +150,22 @@ function CalculatorView({ go }: { go: (id: string) => void }) {
 }
 
 export function Explorer({
+  onlineQuery,
   initial,
   dose,
+  load,
+  custom,
 }: {
+  onlineQuery?: string;
   initial: string;
   dose: (index: number) => void;
+  load: (d: CompoundDraft) => void;
+  custom: (id: string) => void;
 }) {
-  const [structureQuery, setStructureQuery] = useState<string | null>(null);
+  const [structureQuery, setStructureQuery] = useState<string | null>(
+    onlineQuery ?? null,
+  );
+  const [online, setOnline] = useState(onlineQuery !== undefined);
   const [currentId, setCurrentId] = useState(initial);
   const [history, setHistory] = useState<string[]>([]);
   const [query, setQuery] = useState("");
@@ -138,11 +192,18 @@ export function Explorer({
   );
   const shownLinks = links.slice(page * 6, page * 6 + 6);
   const normalizedQuery = normalizeSearch(query);
+  const allRecords = [...records.values()];
   const matches = allRecords
     .filter((entry) =>
-      normalizeSearch(entry.name + " " + entry.formula).includes(
-        normalizedQuery,
-      ),
+      normalizeSearch(
+        entry.name +
+          " " +
+          entry.formula +
+          " " +
+          (entry.properties["PubChem CID"] ?? "") +
+          " " +
+          (entry.properties.InChIKey ?? ""),
+      ).includes(normalizedQuery),
     )
     .sort(
       (first, second) =>
@@ -150,6 +211,17 @@ export function Explorer({
         Number(normalizeSearch(first.formula) === normalizedQuery),
     );
 
+  const bundledMatches = query
+    ? dataset.PropertyTable.Properties.filter(
+        (c) =>
+          normalizeSearch(
+            [c.Title, c.MolecularFormula, c.CID, c.InChIKey, c.IUPACName].join(
+              " ",
+            ),
+          ).includes(normalizedQuery) &&
+          !matches.some((e) => e.properties["PubChem CID"] === String(c.CID)),
+      )
+    : [];
   if (structureQuery !== null) {
     return (
       <div className="graph">
@@ -158,7 +230,9 @@ export function Explorer({
           Back to graph
         </button>
         <StructureView
+          online={online}
           key={structureQuery}
+          load={load}
           initial={structureQuery}
           entry={current}
           go={navigateTo}
@@ -208,10 +282,15 @@ export function Explorer({
         </button>
       </div>
       {showCalculator ? (
-        <CalculatorView go={navigateTo} />
+        <CalculatorView load={load} go={navigateTo} />
       ) : query ? (
         <section className="matches">
-          <button onClick={() => setStructureQuery(query)}>
+          <button
+            onClick={() => {
+              setOnline(true);
+              setStructureQuery(query.trim());
+            }}
+          >
             Search PubChem for “{query}”
           </button>
           {matches.map((entry) => (
@@ -221,7 +300,17 @@ export function Explorer({
               <small>{entry.kind}</small>
             </button>
           ))}
-          {!matches.length && (
+          {bundledMatches.map((c) => (
+            <button
+              key={c.CID}
+              onClick={() => setStructureQuery(String(c.CID))}
+            >
+              <b>{c.MolecularFormula}</b>
+              {c.Title}
+              <small>PubChem · offline</small>
+            </button>
+          ))}
+          {!matches.length && !bundledMatches.length && (
             <p>No reference record. Use Formula to calculate composition.</p>
           )}
         </section>
@@ -231,7 +320,11 @@ export function Explorer({
             <div>
               <small>
                 {current.kind} ·{" "}
-                {current.stock === undefined ? "Reference only" : "Lab reagent"}
+                {current.id.startsWith("custom:")
+                  ? "Custom stock"
+                  : current.stock === undefined
+                    ? "Reference only"
+                    : "Lab reagent"}
               </small>
               <h2>{current.name}</h2>
             </div>
@@ -245,9 +338,19 @@ export function Explorer({
               <GitCompare />
               {compareId ? "Graph" : "Compare"}
             </button>
-            <button onClick={() => setStructureQuery(current.name)}>
+            <button
+              onClick={() => {
+                setOnline(false);
+                setStructureQuery(current.name);
+              }}
+            >
               Structure
             </button>
+            {current.id.startsWith("custom:") && (
+              <button className="primary" onClick={() => custom(current.id)}>
+                Dispense stock
+              </button>
+            )}
             {current.stock !== undefined && (
               <button className="primary" onClick={() => dose(current.stock!)}>
                 Add to lab
@@ -353,7 +456,9 @@ export function Explorer({
             periodic-table 0.0.8. Masses are calculated from the listed atomic
             weights, using isotope mass numbers where necessary. Rounded
             teaching values use 25 °C standard conditions unless indicated.
-            Missing fields and uncertainties are unavailable. See{" "}
+            Missing fields and uncertainties are unavailable. PubChem properties
+            are selected source values. Check the CID for chemical form,
+            conditions and references before using them. See{" "}
             <a
               href="https://openstax.org/books/chemistry-2e/pages/j-solubility-products"
               target="_blank"

@@ -95,6 +95,7 @@ function VesselIcon({ type }: { type: string }) {
 }
 
 function EquipmentItemIcon({ item }: { item: EquipmentItem }) {
+  if (item.category === "Research Instruments") return <Activity />;
   if (item.category === "Analytical Instruments") return <Microscope />;
   if (item.id === "waste") return <Trash2 />;
   if (item.id === "fume-hood") return <Wind />;
@@ -183,6 +184,7 @@ export function LibrarySidebar({
   onClose,
   onDispense,
   onDispenseCustom,
+  onPubChem,
   onOpenCustomReagent,
   onAddEquipment,
   onSelectTool,
@@ -193,6 +195,7 @@ export function LibrarySidebar({
   onClose: () => void;
   onDispense: (reagentIndex: number) => void;
   onDispenseCustom?: (reagent: CustomReagent) => void;
+  onPubChem: (term: string) => void;
   onOpenCustomReagent?: () => void;
   onAddEquipment: (type: string) => void;
   onSelectTool: (toolName: string) => void;
@@ -206,6 +209,11 @@ export function LibrarySidebar({
   const [category, setCategory] = useState("All");
 
   const normalizedQuery = normalizeText(query.trim());
+  const visibleCustom = customReagents.filter((r) =>
+    normalizeText(
+      r.name + " " + r.formula + " " + (r.properties?.["PubChem CID"] ?? ""),
+    ).includes(normalizedQuery),
+  );
   const visibleReagents = useMemo(() => {
     const scored = searchableReagents
       .filter(({ entry }) => category === "All" || entry[2] === category)
@@ -323,6 +331,13 @@ export function LibrarySidebar({
               </button>
             )}
           </label>
+          <button
+            type="button"
+            onClick={() => onPubChem(query.trim())}
+            title="Search by compound name or CID. Unsaved queries are sent to PubChem."
+          >
+            <Search size={15} /> Search PubChem online
+          </button>
           <div className="categories">
             {QUICK_CATEGORIES.map((item) => (
               <button
@@ -347,10 +362,10 @@ export function LibrarySidebar({
             </label>
           </div>
           <div className="list">
-            {customReagents.length > 0 && (
+            {visibleCustom.length > 0 && (
               <>
                 <h4>Custom reagents</h4>
-                {customReagents.map((reagent) => (
+                {visibleCustom.map((reagent) => (
                   <button
                     key={reagent.id}
                     type="button"
@@ -384,9 +399,9 @@ export function LibrarySidebar({
                 <Plus />
               </button>
             ))}
-            {!visibleReagents.length && (
+            {!visibleReagents.length && !visibleCustom.length && (
               <p>
-                No results.{" "}
+                No local matches. Try PubChem by name or CID.{" "}
                 <button
                   onClick={() => {
                     setCategory("All");
@@ -400,7 +415,7 @@ export function LibrarySidebar({
           </div>
           <div className="foot">
             <span>
-              {visibleReagents.length + customReagents.length} chemicals ·{" "}
+              {visibleReagents.length + visibleCustom.length} chemicals ·{" "}
               {category}
             </span>
             <div style={{ display: "flex", gap: 4, alignItems: "center" }}>

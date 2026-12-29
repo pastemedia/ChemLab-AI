@@ -17,6 +17,8 @@ export function parseFormula(input: string) {
     throw Error("Enter a formula up to 150 characters.");
   }
 
+  // PubChem puts the sign first in multivalent ion charges.
+  formula = formula.replace(/([+-])(\d+)$/, "^$2$1");
   let charge = 0;
   formula = formula.replace(
     /(\^\d*|[⁰¹²³⁴⁵⁶⁷⁸⁹]*)([⁺⁻+-])$/,

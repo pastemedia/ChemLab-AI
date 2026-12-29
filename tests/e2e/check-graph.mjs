@@ -15,6 +15,8 @@ page.setDefaultTimeout(12000);
 const click = (name) => page.getByRole("button", { name, exact: true }).click();
 try {
   await page.goto(process.env.LAB_URL || "http://localhost:3000");
+  await page.getByTitle("Reset lab").click();
+  await page.getByText("Restore sample solutions", { exact: true }).click();
   await click("ChemGraph");
   await page.locator(".nodes").waitFor();
   await page.screenshot({ path: "graph.png" });

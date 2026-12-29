@@ -1,3 +1,9 @@
+import {
+  bundledProperties,
+  prepareImport,
+  physicalProperties,
+  type CompoundDraft,
+} from "../compoundData.ts";
 import React, { useEffect, useState } from "react";
 import {
   analyse,
@@ -11,13 +17,17 @@ import { ChemGraph, type Entry } from "../graph.ts";
 import { parseFormula } from "../formula.ts";
 
 export function StructureView({
+  online,
   entry,
   initial,
   go,
+  load,
 }: {
+  online: boolean;
   entry: Entry;
   initial: string;
   go: (id: string) => void;
+  load: (data: CompoundDraft) => void;
 }) {
   const [isCustomSmiles, setIsCustomSmiles] = useState(false);
   const [queryInput, setQueryInput] = useState(initial);
@@ -25,6 +35,8 @@ export function StructureView({
     useState<Awaited<ReturnType<typeof analyse>>>();
   const [compound, setCompound] = useState<Compound>();
   const [errorMessage, setErrorMessage] = useState("");
+  const [experimental, setExperimental] = useState<Record<string, string>>({});
+  const [source, setSource] = useState("");
   const [isBusy, setIsBusy] = useState(false);
   const [chemMcpReport, setChemMcpReport] = useState("");
 
@@ -34,11 +46,22 @@ export function StructureView({
     setChemMcpReport("");
     setAnalysis(undefined);
     setCompound(undefined);
+    setExperimental({});
     try {
+      const local = !refresh && reference(queryInput);
       const data = isCustomSmiles
         ? undefined
         : await lookup(queryInput, refresh);
+      if (data)
+        setSource(
+          local
+            ? "Loaded from this device"
+            : reference(String(data.CID))
+              ? "Downloaded from PubChem · cached on this device"
+              : "Downloaded from PubChem · cache unavailable",
+        );
       setCompound(data);
+      if (data) setExperimental(bundledProperties(data.CID));
       setAnalysis(await analyse(data?.SMILES || queryInput.trim()));
     } catch (error) {
       setErrorMessage(
@@ -52,8 +75,8 @@ export function StructureView({
   }
 
   useEffect(() => {
-    if (reference(initial)) void runLookup();
-  }, [initial]);
+    if (initial && (online || reference(initial))) void runLookup();
+  }, [initial, online]);
 
   function handleInputChange(nextValue: string) {
     setQueryInput(nextValue);
@@ -61,6 +84,7 @@ export function StructureView({
     setChemMcpReport("");
     setAnalysis(undefined);
     setCompound(undefined);
+    setExperimental({});
   }
 
   const linkedRecord = compound
@@ -117,9 +141,29 @@ export function StructureView({
           ? "RDKit analyses this structure on your device."
           : "Unsaved names and CIDs are sent to PubChem. Try ethanol, caffeine or aspirin offline."}
       </small>
+      {(compound || analysis) && (
+        <button
+          className="primary"
+          disabled={isBusy}
+          onClick={() => {
+            try {
+              const draft = prepareImport(analysis, compound);
+              load({
+                ...draft,
+                properties: { ...draft.properties, ...experimental },
+              });
+            } catch (e) {
+              setErrorMessage((e as Error).message);
+            }
+          }}
+        >
+          Create bench stock
+        </button>
+      )}
       {errorMessage && <p role="alert">{errorMessage}</p>}
       {compound && (
         <>
+          <p role="status">{source}</p>
           <h3>
             {compound.Title} · {compound.MolecularFormula} ·{" "}
             {compound.MolecularWeight} g/mol
@@ -148,6 +192,39 @@ export function StructureView({
               hydrate and chemical form.
             </p>
           )}
+          <button
+            disabled={isBusy}
+            onClick={async () => {
+              setIsBusy(true);
+              setErrorMessage("");
+              try {
+                setExperimental({
+                  ...experimental,
+                  ...(await physicalProperties(compound.CID)),
+                });
+              } catch (e) {
+                setErrorMessage((e as Error).message);
+              } finally {
+                setIsBusy(false);
+              }
+            }}
+          >
+            Fetch experimental properties
+          </button>
+          <details>
+            <summary>
+              Experimental properties ({Object.keys(experimental).length})
+            </summary>
+            <p>
+              Selected values from PubChem. Reference numbers refer to the CID
+              record. Missing values are unavailable.
+            </p>
+            {Object.entries(experimental).map(([k, v]) => (
+              <p key={k}>
+                <b>{k}</b> {v}
+              </p>
+            ))}
+          </details>
           <div className="quick">
             {elementSymbols.map((symbol) => (
               <button key={symbol} onClick={() => go("element:" + symbol)}>
@@ -163,7 +240,9 @@ export function StructureView({
             <img alt="RDKit molecular structure" src={analysis.svg} />
             <div>
               <h3>RDKit analysis</h3>
-              <p>{analysis.canonical}</p>
+              <p>
+                {analysis.formula} · {analysis.canonical}
+              </p>
               <p>
                 {analysis.mass.toFixed(3)} g/mol · {analysis.atoms} atoms ·{" "}
                 {analysis.rings} rings
@@ -202,8 +281,9 @@ export function StructureView({
         </>
       )}
       <p>
-        Structure records are for reference only. Formula matches cannot
-        distinguish isomers.
+        Create a bench stock to preview the Alchemist prediction. Aqueous rules
+        use supported ion fragments, molecular identities and acid constants. A
+        formula alone cannot distinguish isomers.
       </p>
     </section>
   );

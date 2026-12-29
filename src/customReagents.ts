@@ -2,7 +2,8 @@ import { react, type Vessel } from "./chemistry.ts";
 import type { EvaluateOptions } from "./engine.ts";
 import { registerCustomWeakAcid } from "./equilibrium.ts";
 import { parseFormula } from "./formula.ts";
-import { registerCustomEntry, type Entry } from "./graph.ts";
+import { inferImportedModel, conjugateEntry } from "./importedChemistry.ts";
+import { registerCustomEntry, records, type Entry } from "./graph.ts";
 
 export type ConcentrationUnit = "M" | "mg/mL" | "wt%" | "solid" | "pure_liquid";
 
@@ -21,6 +22,7 @@ export type CustomReagent = {
   color: string;
   lotNumber?: string;
   notes?: string;
+  properties?: Record<string, string>;
 };
 
 export type CustomReagentInput = {
@@ -35,6 +37,7 @@ export type CustomReagentInput = {
   color?: string;
   lotNumber?: string;
   notes?: string;
+  properties?: Record<string, string>;
 };
 
 export type PrepRecipe = {
@@ -110,6 +113,7 @@ export function createCustomReagent(input: CustomReagentInput): CustomReagent {
     color: input.color?.trim() || "#7048ec",
     lotNumber: input.lotNumber?.trim() || undefined,
     notes: input.notes?.trim() || undefined,
+    properties: input.properties,
   };
 }
 
@@ -169,6 +173,18 @@ export function registerCustomReagent(reagent: CustomReagent) {
   const parsed = parseFormula(reagent.formula);
   const molarity = computeCustomMolarity(reagent);
   const properties: Record<string, string> = {
+    ...Object.fromEntries(
+      Object.entries(reagent.properties ?? {}).filter(
+        ([key, value]) =>
+          /^(PubChem|RDKit|InChIKey|IUPAC name)/.test(key) &&
+          typeof value === "string",
+      ),
+    ),
+    Source: reagent.properties?.["PubChem CID"]
+      ? "PubChem · user-defined stock"
+      : reagent.properties?.["RDKit exact mass"]
+        ? "RDKit · user-defined stock"
+        : "User supplied · unverified",
     Class: "Custom reagent",
     "Lab form":
       reagent.unit === "solid"
@@ -176,14 +192,19 @@ export function registerCustomReagent(reagent: CustomReagent) {
         : reagent.unit === "pure_liquid"
           ? "Pure liquid"
           : `${molarity.toFixed(4)} mol/L aqueous`,
-    "Density (g/mL)": reagent.density.toFixed(3),
+    "Density (g/mL)": String(reagent.density),
   };
   if (reagent.smiles) properties.SMILES = reagent.smiles;
   if (reagent.pka?.length) properties.pKa = reagent.pka.join(", ");
   if (reagent.ksp !== undefined) properties.Ksp = reagent.ksp.toExponential(2);
   if (reagent.lotNumber) properties["Lot #"] = reagent.lotNumber;
 
+  const importedModel = inferImportedModel(reagent);
+  if (importedModel) properties["Alchemist prediction"] = importedModel.reason;
+  if (importedModel?.kind === "acid")
+    properties.pKa = String(importedModel.pKa);
   const entry: Entry = {
+    importedModel,
     id: reagent.id,
     formula: reagent.formula,
     name: reagent.name,
@@ -196,12 +217,24 @@ export function registerCustomReagent(reagent: CustomReagent) {
   };
   registerCustomEntry(entry);
 
-  if (reagent.pka?.length) {
+  if (importedModel?.kind === "acid") {
+    const base = conjugateEntry(entry);
+    records.set(base.id, base);
+    entry.links.push({ id: base.id, label: "Conjugate base" });
+    registerCustomWeakAcid(entry.id, [10 ** -importedModel.pKa]);
+  } else if (importedModel?.kind === "known") {
+    registerCustomWeakAcid(entry.id, []);
+    entry.links.push({ id: importedModel.species, label: "Aqueous model" });
+  } else if (importedModel?.kind === "electrolyte") {
+    registerCustomWeakAcid(entry.id, []);
+    for (const id of importedModel.products)
+      entry.links.push({ id, label: "Dissociates into" });
+  } else if (reagent.pka?.length && reagent.unit !== "solid") {
     registerCustomWeakAcid(
       reagent.id,
       reagent.pka.map((p) => 10 ** -p),
     );
-  }
+  } else registerCustomWeakAcid(reagent.id, []);
 }
 
 export function dispenseCustomReagent(

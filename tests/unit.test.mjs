@@ -598,7 +598,7 @@ test("newly added dataset solids, hydrates, ammonia, organics, gases and element
   assert.equal(ChemGraph.get("element:Au").formula, "Au");
 });
 
-test("all 18 equipment vessel types and 7 categories are complete", () => {
+test("all 18 equipment vessel types and 8 categories are complete", () => {
   assert.equal(VESSEL_CATALOG.length, 18);
   for (const [index, spec] of VESSEL_CATALOG.entries()) {
     const created = vessel(spec.type, index, 0, 0);
@@ -608,7 +608,7 @@ test("all 18 equipment vessel types and 7 categories are complete", () => {
     assert.ok(spec.labelOffset > 0);
   }
   const nonAllCategories = EQUIPMENT_CATEGORIES.filter((cat) => cat !== "All");
-  assert.equal(nonAllCategories.length, 7);
+  assert.equal(nonAllCategories.length, 8);
   for (const category of nonAllCategories) {
     const count =
       EQUIPMENT_ITEMS.filter((item) => item.category === category).length +
@@ -1335,4 +1335,346 @@ test("ELN hash chain detects tampering, tracks inventory status, and redacts mys
   const sop = buildBatchSopMarkdown(org);
   assert.ok(sop.includes("[Mystery sample redacted]"));
   assert.ok(!/Caffeine|C₈H₁₀N₄O₂/i.test(sop));
+});
+
+import { initial, simulate, reading } from "../src/experiment.ts";
+
+test("arbitrary source and target titration preserves charge, material and the starting bench", () => {
+  const lab = start(true);
+  add(lab.items[0], 0, 10);
+  add(lab.items[1], 1, 20);
+  const original = structuredClone(lab);
+  const protocol = { ...initial, feed: "v1", noise: 0.05, resolution: 0.001 };
+  const frames = simulate({ lab, id: 0, protocol });
+  assert.deepEqual(lab, original);
+  assert.ok(frames[9].values.pH < 4 && frames[11].values.pH > 10);
+  assert.ok(Math.abs(frames[10].values.pH - pKw(frames[10].v.temp) / 2) < 0.01);
+  assert.equal(frames[20].source.ml, 0);
+  assert.ok(Math.abs(frames[20].values.heat - 57) < 1e-6);
+  for (const { v, source } of frames) {
+    assert.equal(v.ml + source.ml, 30);
+    assert.ok(Math.abs((v.q.Na ?? 0) + (source.q.Na ?? 0) - 2) < 1e-8);
+    assert.ok(
+      Math.abs(
+        Object.entries(v.q).reduce(
+          (s, [key, n]) => s + n * records.get(key).charge,
+          0,
+        ),
+      ) < 1e-8,
+    );
+  }
+  const replay = simulate({
+    lab: upgrade(JSON.parse(JSON.stringify(lab))),
+    id: 0,
+    protocol,
+  });
+  assert.deepEqual(
+    replay.map((f) => f.values),
+    frames.map((f) => f.values),
+  );
+  assert.equal(
+    reading(replay[9], "pH", protocol, 9),
+    reading(frames[9], "pH", protocol, 9),
+  );
+  assert.throws(
+    () => simulate({ lab, id: 0, protocol: { ...protocol, count: 21 } }),
+    /Not enough liquid/,
+  );
+  assert.deepEqual(lab, original);
+});
+
+test("thermal exchange, pressure and kinetic gas evolution respond to settings", () => {
+  const lab = start(true);
+  add(lab.items[0], 0, 30);
+  add(lab.items[0], 25, 1, { deferSlowKinetics: true });
+  assert.equal(lab.items[0].q.Zn_s, 1);
+  const run = (changes) =>
+    simulate({
+      lab,
+      id: 0,
+      protocol: { ...initial, count: 3, seconds: 10, ...changes },
+    }).at(-1);
+  const result = run({});
+  assert.ok(result.values.H2 > 0);
+  assert.ok(Math.abs(result.values.H2 + result.v.q.Zn_s - 1) < 1e-8);
+  assert.ok(
+    Math.abs(result.values.gas / 2 - run({ pressure: 202.65 }).values.gas) <
+      1e-8,
+  );
+  assert.ok(
+    run({ ambient: 60, rpm: 500 }).v.temp > run({ ambient: 60 }).v.temp,
+  );
+  assert.equal(result.v.elapsedSec, 30);
+  assert.throws(() => run({ count: Infinity }));
+  assert.throws(() => run({ feed: "missing" }));
+});
+test("experiment tracks gas from equilibrium and timed steps separately", () => {
+  const lab = start(true);
+  add(lab.items[0], 0, 10);
+  const { values } = simulate({
+    lab,
+    id: 0,
+    protocol: { ...initial, feed: stockIds[15], count: 10 },
+  }).at(-1);
+  assert.ok(Math.abs(values.CO2 - 1) < 1e-8);
+  assert.equal(values.H2, 0);
+  assert.equal(values.O2, 0);
+  assert.ok(values.conductivity > 0);
+});
+
+test("custom solid remains in the source, and boiling cues follow temperature", () => {
+  const lab = start(true);
+  const sample = createCustomReagent({
+    name: "Mystery inert powder",
+    formula: "SiO2",
+    unit: "solid",
+  });
+  lab.customReagents.push(sample);
+  add(lab.items[0], 5, 30);
+  dispenseCustomReagent(lab.items[0], sample, 2);
+  const last = simulate({
+    lab,
+    id: 1,
+    protocol: { ...initial, feed: "v0" },
+  }).at(-1);
+  assert.equal(last.source.q[sample.id], 2);
+  assert.equal(last.v.q[sample.id], undefined);
+  assert.equal(cue("Heat", last.v).boiling, false);
+  bath(last.v, 100);
+  assert.equal(cue("Heat", last.v).boiling, true);
+});
+
+import { research } from "../src/researchEquipment.ts";
+test("virtual research instruments use the selected sample and honor dial settings", () => {
+  const v = start().items[0];
+  add(v, 1, 25);
+  const original = structuredClone(v);
+  assert.equal(Object.keys(research).length, 8);
+  for (const [id, spec] of Object.entries(research)) {
+    const empty = analyzeWithInstrument(id, make(), []);
+    assert.equal(empty.plot, undefined, id);
+    const r = analyzeWithInstrument(id, v, [v]);
+    assert.equal(r.title, spec.name);
+    assert.ok(r.plot?.points.length > 100, id);
+    assert.ok(
+      r.plot.points.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y)),
+      id,
+    );
+    for (const i of [0, 1]) {
+      const settings = spec.dials.map((d) => d[4]);
+      settings[i] = spec.dials[i][2];
+      const adjusted = analyzeWithInstrument(id, v, [v], { settings });
+      assert.notDeepEqual(
+        adjusted.plot?.points,
+        r.plot.points,
+        id + " dial " + i,
+      );
+    }
+    const masked = analyzeWithInstrument(id, { ...v, mystery: true }, []);
+    assert.ok(
+      !masked.rows.some((r) => /copper|sulfate|Cu|SO₄/i.test(r.name)),
+      id,
+    );
+  }
+  assert.deepEqual(v, original);
+});
+test("potentiostat obeys Cottrell scaling and DLS relaxation tracks size", () => {
+  const v = start().items[0];
+  const current = (area) =>
+    analyzeWithInstrument("chrono", v, [v], { settings: [area, 10] }).plot
+      .points[0].y;
+  assert.ok(Math.abs(current(0.2) / current(0.1) - 2) < 1e-9);
+  add(v, 1, 25);
+  const delay = (size) =>
+    analyzeWithInstrument("dls", v, [v], { settings: [size, 90] }).plot.xMax;
+  assert.ok(Math.abs(delay(200) / delay(100) - 2) < 1e-9);
+});
+
+import {
+  scales,
+  calibrate,
+  factory,
+  calibrateReport,
+} from "../src/calibration.ts";
+import { prepareImport, parseExperimental } from "../src/compoundData.ts";
+import compounds from "../src/pubchem.json" with { type: "json" };
+test("all virtual channels correct the raw signal and reject drift", () => {
+  for (const scale of Object.values(scales)) {
+    const c = factory(scale),
+      fit = calibrate(scale, c);
+    assert.equal(fit.passed, true, scale.key);
+    for (const n of [scale.low, scale.high, scale.check])
+      assert.ok(Math.abs(fit.measure(n) - n) < 1e-8, scale.key);
+    assert.equal(
+      calibrate(scale, { ...c, high: c.high + 10 * scale.tolerance }).passed,
+      false,
+    );
+    assert.throws(() => calibrate(scale, { ...c, high: c.low }));
+  }
+  const scale = scales.raman;
+  const model = {
+    id: "raman",
+    plot: { points: [{ x: 500, y: 12 }], xMin: 0, xMax: 1000 },
+    metrics: [],
+    notes: [],
+  };
+  const c = factory(scale);
+  const report = calibrateReport(model, scale, {
+    ...c,
+    low: c.low + 0.2,
+    high: c.high + 0.2,
+  });
+  assert.ok(Math.abs(report.plot.points[0].x - 499.8) < 0.001);
+  assert.equal(model.plot.points[0].x, 500);
+  assert.equal(report.calibrations[0].unit, "cm⁻¹");
+});
+test("bundled structures import with provenance and checked composition", () => {
+  const data = compounds.PropertyTable.Properties;
+  assert.equal(data.length, 73);
+  for (const c of data)
+    assert.equal(
+      prepareImport(undefined, c).properties["PubChem CID"],
+      String(c.CID),
+    );
+  assert.equal(parseFormula("O4S-2").charge, -2);
+  assert.throws(() => parseExperimental({ RecordNumber: 12 }, 13));
+  assert.throws(() =>
+    prepareImport(
+      { formula: "H2O" },
+      data.find((c) => c.CID === 753),
+    ),
+  );
+  assert.equal(ChemGraph.lookup("Ethanol").properties["PubChem CID"], "702");
+  const draft = prepareImport(
+    undefined,
+    data.find((c) => c.CID === 753),
+  );
+  const stock = createCustomReagent({
+    ...draft,
+    name: "Imported glycerol",
+    unit: "pure_liquid",
+    density: 1.2613,
+  });
+  const v = make();
+  dispenseCustomReagent(v, stock, 25);
+  assert.equal(effectiveWaterMl(v), 0);
+  assert.match(
+    ChemGraph.get(stock.id).properties["PubChem · Density"],
+    /1.261/,
+  );
+});
+test("every element has a loadable stock, atomic identity and explicit data gaps", () => {
+  const elements = [...records.values()].filter((e) => e.kind === "Element");
+  assert.equal(elements.length, 118);
+  assert.equal(
+    new Set(elements.map((e) => e.properties["Atomic number"])).size,
+    118,
+  );
+  for (const element of elements) {
+    assert.ok(library[element.stock]);
+    assert.ok(element.mass > 0);
+    for (const key of [
+      "Atomic radius",
+      "Bonding",
+      "Electrons",
+      "Oxidation states",
+      "State",
+      "Density",
+      "Melting point",
+      "Boiling point",
+    ])
+      assert.ok(element.properties[key], element.name + " " + key);
+  }
+  assert.equal(ChemGraph.get("element:Og").properties.Density, "Unavailable");
+});
+
+function importedStock(cid, overrides = {}) {
+  const data = compounds.PropertyTable.Properties.find((c) => c.CID === cid);
+  return createCustomReagent({
+    ...prepareImport(undefined, data),
+    unit: "M",
+    concentration: 0.1,
+    ...overrides,
+  });
+}
+test("imported electrolytes predict precipitation from ionic fragments in either order", () => {
+  for (const pair of [
+    [24470, 5234],
+    [5234, 24470],
+  ]) {
+    const v = make();
+    for (const cid of pair) dispenseCustomReagent(v, importedStock(cid), 10);
+    assert.ok(v.q.AgCl_s > 0.999 && v.q.AgCl_s <= 1);
+    assert.equal(v.q.Na, 1);
+    assert.equal(v.q.NO3, 1);
+    assert.ok(v.steps.some((s) => s.kind === "Precipitation"));
+    assert.match(v.steps[0].reason, /PubChem CID/);
+  }
+});
+test("imported carbonate conserves charge and predicts gas after strong acid addition", () => {
+  const v = make();
+  dispenseCustomReagent(v, importedStock(10340), 10);
+  assert.equal(v.q.Na, 2);
+  assert.equal(v.q.CO3, 1);
+  dispenseCustomReagent(v, importedStock(313), 20);
+  assert.equal(v.gas, 1);
+  assert.equal(v.q.Cl, 2);
+});
+test("imported propionic acid uses PubChem pKa for buffer, neutralisation and reversal", () => {
+  const v = make(),
+    acid = importedStock(1032);
+  dispenseCustomReagent(v, acid, 20);
+  assert.ok(ph(v) > 2.9 && ph(v) < 3);
+  dispenseCustomReagent(v, importedStock(14798), 10);
+  assert.ok(Math.abs(ph(v) - 4.874) < 0.002, ph(v));
+  assert.ok(Math.abs(solveCoupledEquilibrium(v).ph - 4.874) < 0.2);
+  assert.equal(v.q[acid.id], 1);
+  assert.equal(v.q["conjugate:" + acid.id], 1);
+  assert.match(v.steps.at(-1).reason, /PubChem dissociation constant/);
+  dose(v, "NaOH", 10);
+  assert.ok(ph(v) > 8 && ph(v) < 9);
+  dose(v, "HCl", 20);
+  assert.equal(v.q[acid.id], 2);
+  assert.equal(v.q["conjugate:" + acid.id], undefined);
+});
+test("unsupported isomer and solid imports do not acquire aqueous reactions by formula", () => {
+  for (const r of [
+    importedStock(1032, { name: "Methyl acetate", smiles: "CC(=O)OC" }),
+    importedStock(5234, { unit: "solid", name: "Dry salt" }),
+  ]) {
+    const v = make();
+    dose(v, "NaOH", 10);
+    dispenseCustomReagent(v, r, 10);
+    assert.equal(v.q.OH, 1);
+    assert.ok(v.q[r.id]);
+    assert.equal(v.status, "unknown");
+  }
+});
+test("imported ammonia follows the existing base model only for a matching identity", () => {
+  const v = make();
+  dose(v, "HCl");
+  dispenseCustomReagent(v, importedStock(222), 10);
+  assert.equal(v.q.NH4, 1);
+  assert.ok(v.steps.some((s) => s.kind === "Proton transfer"));
+  assert.ok(v.notes.some((s) => s.includes("InChIKey")));
+  const other = make();
+  dose(other, "HCl");
+  dispenseCustomReagent(
+    other,
+    importedStock(222, {
+      name: "Unverified",
+      properties: { "PubChem CID": "222", InChIKey: "mismatch" },
+    }),
+    10,
+  );
+  assert.equal(other.q.H, 1);
+});
+test("an imported carboxylic acid evolves CO2 with bicarbonate and retains its conjugate", () => {
+  const v = make(),
+    acid = importedStock(1032);
+  dispenseCustomReagent(v, acid, 10);
+  dispenseCustomReagent(v, importedStock(516892), 10);
+  assert.equal(v.gas, 1);
+  assert.equal(v.q["conjugate:" + acid.id], 1);
+  assert.ok(v.steps.some((s) => s.kind === "Gas evolution"));
 });

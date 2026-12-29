@@ -313,6 +313,7 @@ export function stepBenchKinetics(
   const steps = Math.max(20, Math.min(400, Math.ceil(safeDt / 2)));
   const h = safeDt / steps;
   const activeIds = hasBenchKineticsReactants(vessel);
+  const priorEvents = vessel.events;
   const reactionsRun: string[] = [];
   let totalExtent = 0;
 
@@ -515,6 +516,13 @@ export function stepBenchKinetics(
     }
   }
 
+  if (reactionsRun.length) {
+    vessel.events = [
+      ...priorEvents.slice(0, vessel.steps.length),
+      ...vessel.events.slice(0, reactionsRun.length),
+      ...priorEvents.slice(vessel.steps.length, vessel.steps.length + 4),
+    ];
+  }
   vessel.elapsedSec = (vessel.elapsedSec || 0) + safeDt;
   return { advancedSec: safeDt, totalExtent, reactionsRun };
 }

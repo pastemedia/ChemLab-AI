@@ -10,10 +10,20 @@ export type Compound = {
   InChIKey?: string;
   IUPACName?: string;
   alias?: string;
+  XLogP?: number;
+  TPSA?: number;
+  Complexity?: number;
+  ExactMass?: string;
+  HBondDonorCount?: number;
+  HBondAcceptorCount?: number;
+  RotatableBondCount?: number;
+  HeavyAtomCount?: number;
+  Charge?: number;
+  InChI?: string;
 };
 
 export const PUBCHEM_FIELDS =
-  "Title,MolecularFormula,MolecularWeight,SMILES,InChIKey,IUPACName";
+  "Title,MolecularFormula,MolecularWeight,SMILES,InChIKey,IUPACName,XLogP,TPSA,Complexity,ExactMass,HBondDonorCount,HBondAcceptorCount,RotatableBondCount,HeavyAtomCount,Charge,InChI";
 
 export function isUsableCompound(record: unknown): record is Compound {
   if (typeof record !== "object" || record === null) return false;

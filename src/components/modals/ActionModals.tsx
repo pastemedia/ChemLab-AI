@@ -1,3 +1,11 @@
+import { CalibrationPanel } from "../CalibrationPanel.tsx";
+import {
+  scales,
+  readCalibration,
+  calibrate,
+  type Calibration,
+} from "../../calibration.ts";
+import { VESSEL_CATALOG } from "../../equipment.ts";
 import React from "react";
 import { ArrowRight, Network, Save } from "lucide-react";
 import {
@@ -30,6 +38,7 @@ export type ActionModalsProps = {
   reagentIndex: number;
   amountText: string;
   destinationId: number;
+  meter: string;
   onClose: () => void;
   onCommit: (lab: Lab, replaceNotes?: boolean) => void;
   onEditLab: (
@@ -65,6 +74,7 @@ export function ActionModals({
   reagentIndex,
   amountText,
   destinationId,
+  meter,
   onClose,
   onCommit,
   onEditLab,
@@ -80,6 +90,35 @@ export function ActionModals({
   onResetView,
   onRecordAfter,
 }: ActionModalsProps) {
+  const [profiles, update] = React.useState<Record<string, Calibration>>(() =>
+    Object.fromEntries(
+      ["ph", "temperature", "volume", "pipette", "burette"].map((k) => [
+        k,
+        readCalibration(scales[k]),
+      ]),
+    ),
+  );
+  function panel(key: string) {
+    return (
+      <CalibrationPanel
+        key={key}
+        scale={scales[key]}
+        profile={profiles[key]}
+        onChange={(c) => update({ ...profiles, [key]: c })}
+      />
+    );
+  }
+  const read = (key: string, n: number) =>
+    calibrate(scales[key], profiles[key]).measure(n);
+  const measurements =
+    modal === "Measure"
+      ? [
+          read("volume", selectedVessel.ml) + " mL",
+          read("temperature", selectedVessel.temp) + " °C",
+          "pH " + (selectedPh === null ? "—" : fmt(read("ph", selectedPh))),
+        ].join(" · ")
+      : "";
+  const [firstVessel, setFirst] = React.useState("Beaker");
   const selectedReagent = library[reagentIndex];
   const isSolidReagent = solid(reagentIndex);
   const isMmolReagent = usesMmol(reagentIndex);
@@ -139,11 +178,24 @@ export function ActionModals({
 
       {modal === "Pour" && (
         <>
+          {panel(meter)}
+          <p>
+            {meter === "pipette"
+              ? "Micropipette"
+              : meter === "burette"
+                ? "Burette"
+                : "Volume"}{" "}
+            reading · {fmt(read(meter, parsedAmount))} mL{" "}
+            {parsedAmount > scales[meter].high
+              ? "(outside calibrated range)"
+              : ""}
+          </p>
           <p>
             Transfer liquid from {selectedVessel.label}. Settled solids stay
             behind.
           </p>
           <select
+            aria-label="Pour destination"
             value={destinationId}
             onChange={(event) => onSetDestinationId(Number(event.target.value))}
           >
@@ -321,7 +373,12 @@ export function ActionModals({
                   " mL from " +
                   targetVessel.label +
                   " into " +
-                  destination.label,
+                  destination.label +
+                  " · " +
+                  meter +
+                  " reading " +
+                  fmt(read(meter, parsedAmount)) +
+                  " mL",
                 false,
               );
               onSetSelectedId(destination.id);
@@ -329,7 +386,7 @@ export function ActionModals({
             });
           }}
         >
-          <h4>
+          <h4 id="bench-amount-label">
             {modal === "Heat"
               ? "Temperature (°C)"
               : modal === "Pour"
@@ -338,6 +395,7 @@ export function ActionModals({
           </h4>
           <input
             type="number"
+            aria-labelledby="bench-amount-label"
             step="any"
             required
             min={modal === "Heat" ? -20 : 0.01}
@@ -379,6 +437,8 @@ export function ActionModals({
       {modal === "Measure" && (
         <>
           <h3>{selectedVessel.label}</h3>
+          {["temperature", "volume", "ph"].map(panel)}
+          <p>Calibrated readings · {measurements}</p>
           <VesselStats
             vessel={selectedVessel}
             phValue={selectedPh}
@@ -404,11 +464,11 @@ export function ActionModals({
                 (targetVessel) =>
                   targetVessel.label +
                   " · " +
-                  fmt(targetVessel.ml) +
-                  " mL · " +
-                  targetVessel.temp.toFixed(1) +
-                  " °C · pH " +
-                  (selectedPh?.toFixed(1) ?? "—"),
+                  measurements +
+                  " · virtual calibration " +
+                  ["temperature", "volume", "ph"]
+                    .map((k) => k + " " + profiles[k].date)
+                    .join(", "),
               )
             }
           >
@@ -463,13 +523,47 @@ export function ActionModals({
           <p>
             Replace the current bench and notebook. You can undo this action.
           </p>
+          <label>
+            First vessel
+            <select
+              value={firstVessel}
+              onChange={(e) => setFirst(e.target.value)}
+            >
+              {VESSEL_CATALOG.map((v) => (
+                <option key={v.type} value={v.type}>
+                  {v.type} · {v.cap} mL
+                </option>
+              ))}
+            </select>
+          </label>
+          <button
+            className="primary"
+            onClick={() => {
+              const next = {
+                ...start(true),
+                items: [vessel(firstVessel, 0, 0, 0.75)],
+                next: 1,
+                customReagents: lab.customReagents,
+              };
+              onCommit(next);
+              onStopEffects();
+              onSelectVessel(0);
+              onClose();
+              onResetView();
+            }}
+          >
+            Start with one vessel
+          </button>
           {["Empty glassware", "Restore sample solutions"].map(
             (label, index) => (
               <button
                 key={label}
-                className={index ? "" : "primary"}
+                className=""
                 onClick={() => {
-                  const nextLab = start(!index);
+                  const nextLab = {
+                    ...start(!index),
+                    customReagents: lab.customReagents,
+                  };
                   onCommit(nextLab);
                   onStopEffects();
                   onSelectVessel(0);

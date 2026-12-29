@@ -1,3 +1,4 @@
+import { liquidDensity } from "./graph.ts";
 import { aqueous } from "./equilibrium.ts";
 import {
   library,
@@ -44,11 +45,13 @@ export function pureLiquidVolumeMl(
 ) {
   let vol = 0;
   for (const [id, mmol] of Object.entries(quantities)) {
-    const prop = PURE_LIQUID_PROPS[id];
-    if (!prop || (filter && !filter(prop))) continue;
+    const density = liquidDensity(id);
+    if (!density) continue;
+    if (filter && (!PURE_LIQUID_PROPS[id] || !filter(PURE_LIQUID_PROPS[id])))
+      continue;
     const mass = G.get(id)?.mass ?? 0;
-    if (mass > 0 && prop.density > 0) {
-      vol += (mmol * mass) / (prop.density * 1000);
+    if (mass > 0 && density > 0) {
+      vol += (mmol * mass) / (density * 1000);
     }
   }
   return vol;
@@ -116,6 +119,7 @@ export function vessel(type: string, id: number, x: number, z: number) {
     mystery: false,
     last: "Ready for a reagent",
     gas: 0,
+    rotation: 0,
     elapsedSec: 0,
     warning: "",
   };
@@ -196,6 +200,8 @@ const SOLID_COLORS: Record<string, string> = {
 
 export function isSolidPhase(id: string) {
   if (id.endsWith("_s")) return true;
+  if (id.startsWith("custom:"))
+    return records.get(id)?.properties["Lab form"] === "Solid";
   if (id.startsWith("ref:") || id.startsWith("element:")) {
     return records.get(id)?.properties["Lab form"] === "Solid";
   }
@@ -356,10 +362,10 @@ export function add(
         : 0.1;
 
   if (form === "Pure liquid" && units.length === 1) {
-    const prop = PURE_LIQUID_PROPS[units[0]];
+    const density = liquidDensity(units[0]);
     const mass = G.get(units[0])?.mass ?? 0;
-    if (prop && mass > 0) {
-      multiplier = (prop.density * 1000) / mass;
+    if (density && mass > 0) {
+      multiplier = (density * 1000) / mass;
     }
   }
 

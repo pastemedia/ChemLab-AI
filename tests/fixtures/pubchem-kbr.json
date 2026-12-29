@@ -1,0 +1,24 @@
+{
+  "PropertyTable": {
+    "Properties": [
+      {
+        "CID": 253877,
+        "MolecularFormula": "BrK",
+        "MolecularWeight": "119.00",
+        "SMILES": "[K+].[Br-]",
+        "InChI": "InChI=1S/BrH.K/h1H;/q;+1/p-1",
+        "InChIKey": "IOLCXVTUBQKXJR-UHFFFAOYSA-M",
+        "IUPACName": "potassium bromide",
+        "ExactMass": "117.88204",
+        "TPSA": 0,
+        "Complexity": 2,
+        "Charge": 0,
+        "HBondDonorCount": 0,
+        "HBondAcceptorCount": 1,
+        "RotatableBondCount": 0,
+        "HeavyAtomCount": 2,
+        "Title": "Potassium Bromide"
+      }
+    ]
+  }
+}

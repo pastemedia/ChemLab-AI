@@ -9,8 +9,11 @@ export function LabGuideModal() {
         log a reading.
       </p>
       <p>
-        Try pouring Flask B into Beaker A to form a blue precipitate. Reset for
-        empty glassware.
+        Start with clean glassware or use Reset lab to choose your first vessel.
+        Open Experiment to add a reagent at regular intervals, transfer from a
+        second vessel or observe an existing mixture. Pin a curve and change one
+        setting to compare outcomes. Pause or rewind, then apply a point to
+        continue working with the products.
       </p>
       <p>
         Alchemist Engine uses net ionic equations with Davies activity

@@ -13,6 +13,7 @@ export type InstrumentPlot = {
   points: InstrumentPlotPoint[];
 };
 export type InstrumentOptions = {
+  settings?: [number, number];
   msMode?: "ESI+" | "ESI-";
   nmrNucleus?: "1H" | "13C";
 };
@@ -26,4 +27,19 @@ export type InstrumentReport = {
   notes: string[];
   logSummary: string;
   plot?: InstrumentPlot;
+  calibrations?: {
+    key: string;
+    unit: string;
+    date: string;
+    referenceLow: number;
+    referenceHigh: number;
+    rawLow: number;
+    rawHigh: number;
+    gain: number;
+    offset: number;
+    check: number;
+    checkError: number;
+    tolerance: number;
+    rawExample?: number;
+  }[];
 };

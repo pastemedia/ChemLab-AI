@@ -1,5 +1,5 @@
 import { isSolidPhase, nameOf, PURE_LIQUID_PROPS } from "../chemistry.ts";
-import { records } from "../graph.ts";
+import { records, liquidDensity } from "../graph.ts";
 import {
   fmt,
   IONIC_CONDUCTIVITY,
@@ -14,7 +14,7 @@ export function analyzeTgaDsc(ctx: InstrumentContext): InstrumentReport {
   const { vessel, entries, solidEntries, dissolvedEntries, waterMl, report } =
     ctx;
   const liquidMass = entries.reduce((sum, [id, n]) => {
-    return PURE_LIQUID_PROPS[id] ? sum + speciesMassGrams(id, n) : sum;
+    return liquidDensity(id) ? sum + speciesMassGrams(id, n) : sum;
   }, 0);
   const solventMass = waterMl + liquidMass;
   const solidMass = solidEntries.reduce(
@@ -22,7 +22,7 @@ export function analyzeTgaDsc(ctx: InstrumentContext): InstrumentReport {
     0,
   );
   const soluteMass = dissolvedEntries.reduce((sum, [id, n]) => {
-    return PURE_LIQUID_PROPS[id] ? sum : sum + speciesMassGrams(id, n);
+    return liquidDensity(id) ? sum : sum + speciesMassGrams(id, n);
   }, 0);
   const totalMass = solventMass + solidMass + soluteMass;
   const recordedHeat = (vessel.steps || []).reduce(
@@ -150,10 +150,10 @@ export function analyzeBalance(ctx: InstrumentContext): InstrumentReport {
     ctx;
   const solventG = waterMl;
   const pureLiquidG = entries.reduce((sum, [id, n]) => {
-    return PURE_LIQUID_PROPS[id] ? sum + speciesMassGrams(id, n) : sum;
+    return liquidDensity(id) ? sum + speciesMassGrams(id, n) : sum;
   }, 0);
   const dissolvedG = dissolvedEntries.reduce((sum, [id, n]) => {
-    return PURE_LIQUID_PROPS[id] ? sum : sum + speciesMassGrams(id, n);
+    return liquidDensity(id) ? sum : sum + speciesMassGrams(id, n);
   }, 0);
   const solidG = solidEntries.reduce(
     (sum, [id, n]) => sum + speciesMassGrams(id, n),
@@ -174,7 +174,7 @@ export function analyzeBalance(ctx: InstrumentContext): InstrumentReport {
       ? [
           {
             name: "Pure organic / other liquids",
-            detail: "Exact molar mass × density",
+            detail: "Amount × molar mass",
             value: `${pureLiquidG.toFixed(4)} g`,
           },
         ]
@@ -214,24 +214,15 @@ export function analyzeBalance(ctx: InstrumentContext): InstrumentReport {
     ],
     rows,
     [
-      "Analytical mass uses exact pure-liquid densities and excludes vessel tare weight.",
+      "Analytical mass uses model or user-provided densities and excludes vessel tare weight.",
     ],
   );
 }
 
-export function analyzePhConductivity(
-  ctx: InstrumentContext,
-): InstrumentReport {
-  const {
-    vessel,
-    dissolvedEntries,
-    currentPh,
-    eq,
-    getCoupled,
-    maskName,
-    report,
-  } = ctx;
-  const ionicStrength = eq?.ionicStrength ?? 0;
+export function estimateConductivity(
+  eq: InstrumentContext["eq"],
+  dissolvedEntries: InstrumentContext["dissolvedEntries"],
+) {
   let conductivityMsCm = 0;
   if (eq && eq.waterMl > 0) {
     // Sum equilibrated acid/base species once (no double-counting of H⁺ or OH⁻).
@@ -250,6 +241,22 @@ export function analyzePhConductivity(
     }
   }
 
+  return conductivityMsCm;
+}
+export function analyzePhConductivity(
+  ctx: InstrumentContext,
+): InstrumentReport {
+  const {
+    vessel,
+    dissolvedEntries,
+    currentPh,
+    eq,
+    getCoupled,
+    maskName,
+    report,
+  } = ctx;
+  const ionicStrength = eq?.ionicStrength ?? 0;
+  const conductivityMsCm = estimateConductivity(eq, dissolvedEntries);
   const rows: InstrumentRow[] = [
     {
       name: "Ideal pH (−log₁₀[H⁺])",

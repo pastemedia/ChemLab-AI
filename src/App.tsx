@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import type { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { add, bath, library } from "./chemistry.ts";
-import { createUnknownLab, type UnknownMode } from "./unknowns.ts";
 import { useLabState } from "./hooks/useLabState.ts";
 import { useLatestHandler } from "./hooks/useLatestHandler.ts";
 import { stepBenchKinetics } from "./kinetics.ts";
@@ -23,11 +22,13 @@ const Scene = React.lazy(() => import("./components/Scene.tsx"));
 const isMobileViewport = () => innerWidth < 970;
 
 export function App() {
+  const [pubChemQuery, setPubChemQuery] = useState("");
   const [graphNodeId, setGraphNodeId] = useState("stock:CuSO₄");
   const [modal, setModal] = useState("");
   const [activeInstrumentId, setActiveInstrumentId] = useState("");
   const [reagentIndex, setReagentIndex] = useState(0);
   const [amountText, setAmountText] = useState("25");
+  const [meter, setMeter] = useState("volume");
   const [destinationId, setDestinationId] = useState(1);
   const [forcedFallback] = useState(() => isFallback2DForced());
   const [use3D, setUse3D] = useState(() => supportsWebGL2());
@@ -48,21 +49,6 @@ export function App() {
       setShowRightPanel(false);
     },
   });
-
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const mode = params.get("unknown");
-    if (mode === "titration" || mode === "cation" || mode === "organic") {
-      const parsedSeed = Number(params.get("seed"));
-      const seed =
-        Number.isInteger(parsedSeed) && parsedSeed > 0 ? parsedSeed : undefined;
-      const loaded = createUnknownLab(mode as UnknownMode, seed);
-      labState.restoreLab(loaded);
-      setModal("Challenges");
-    }
-    // Run once on mount to honour shareable instructor assignment URLs.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   useEffect(() => {
     const handleResize = () => {
@@ -100,6 +86,13 @@ export function App() {
       toolName === "ELN"
     ) {
       setModal(toolName);
+      return;
+    }
+    if (toolName === "Rotate") {
+      labState.editLab((v) => {
+        v.rotation = ((v.rotation || 0) + Math.PI / 4) % (2 * Math.PI);
+        return "";
+      });
       return;
     }
     if (toolName === "Select") {
@@ -207,6 +200,13 @@ export function App() {
         labState.showToast("Add another empty vessel first.");
         return;
       }
+      setMeter(
+        toolName === "Dropper"
+          ? "pipette"
+          : toolName === "Titrate"
+            ? "burette"
+            : "volume",
+      );
       setDestinationId(target.id);
       const preferred =
         toolName === "Dropper" ? 0.05 : toolName === "Titrate" ? 1 : 25;
@@ -267,6 +267,10 @@ export function App() {
       <main>
         {showLeftPanel && (
           <LibrarySidebar
+            onPubChem={(term) => {
+              setPubChemQuery(term);
+              setModal("PubChem");
+            }}
             isSmallScreen={isSmallScreen}
             customReagents={labState.lab.customReagents}
             onClose={() => setShowLeftPanel(false)}
@@ -445,6 +449,8 @@ export function App() {
         reagentIndex={reagentIndex}
         amountText={amountText}
         destinationId={destinationId}
+        meter={meter}
+        pubChemQuery={pubChemQuery}
         graphNodeId={graphNodeId}
         toast={labState.toast}
         onClose={() => setModal("")}

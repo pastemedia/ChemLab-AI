@@ -9,6 +9,7 @@ import {
   Pipette,
   Plus,
   Redo2,
+  RotateCw,
   RotateCcw,
   Scale,
   Scan,
@@ -107,6 +108,9 @@ export function BenchControls({
           </button>
         </div>
         <div className="tools">
+          <button title="Rotate vessel" onClick={() => onSelectTool("Rotate")}>
+            <RotateCw />
+          </button>
           <button title="Zoom out" onClick={() => onZoom(0.85)}>
             <Minus />
           </button>

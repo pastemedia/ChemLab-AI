@@ -1,3 +1,5 @@
+import { analyzeResearch } from "./instruments/research.ts";
+import { researchSpec } from "./researchEquipment.ts";
 import type { Vessel } from "./chemistry.ts";
 import {
   analyzeGc,
@@ -65,6 +67,8 @@ export function analyzeWithInstrument(
     options,
   );
 
+  const spec = researchSpec(instrumentId);
+  if (spec) return analyzeResearch(ctx, spec);
   switch (instrumentId) {
     case "ms":
       return analyzeMs(ctx);

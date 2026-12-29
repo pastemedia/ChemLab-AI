@@ -1,3 +1,4 @@
+import type { CompoundDraft } from "../compoundData.ts";
 import React, { useEffect, useRef } from "react";
 import { X } from "lucide-react";
 import type { Vessel } from "../chemistry.ts";
@@ -45,9 +46,12 @@ const ElnModal = React.lazy(() =>
   import("./modals/ElnModal.tsx").then((m) => ({ default: m.ElnModal })),
 );
 
+const Experiment = React.lazy(() => import("./Experiment.tsx"));
 const WIDE_MODALS = new Set([
+  "Experiment",
   "Periodic Table",
   "ChemGraph",
+  "PubChem",
   "Lab tutor",
   "Instrument",
   "Kinetics",
@@ -80,6 +84,8 @@ export function LabModals({
   reagentIndex,
   amountText,
   destinationId,
+  meter,
+  pubChemQuery,
   graphNodeId,
   toast,
   onClose,
@@ -111,6 +117,8 @@ export function LabModals({
   reagentIndex: number;
   amountText: string;
   destinationId: number;
+  meter: string;
+  pubChemQuery: string;
   graphNodeId: string;
   toast: string;
   onClose: () => void;
@@ -141,6 +149,14 @@ export function LabModals({
     isSolidAdd: boolean,
   ) => string;
 }) {
+  const [draft, setDraft] = React.useState<CompoundDraft>();
+  const [stockId, setStockId] = React.useState("");
+  useEffect(() => {
+    if (modal !== "CustomReagent") {
+      setDraft(undefined);
+      setStockId("");
+    }
+  }, [modal]);
   const dialogRef = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
@@ -167,6 +183,7 @@ export function LabModals({
   return (
     <dialog
       ref={dialogRef}
+      aria-labelledby="lab-modal-title"
       className={WIDE_MODALS.has(modal) ? "wide" : ""}
       onCancel={onClose}
       onClick={(event) => {
@@ -175,16 +192,30 @@ export function LabModals({
     >
       <div className="inside">
         <div className="between">
-          <h2>{dialogHeading}</h2>
+          <h2 id="lab-modal-title">{dialogHeading}</h2>
           <button aria-label="Close" onClick={onClose}>
             <X />
           </button>
         </div>
 
         <React.Suspense fallback={<p role="status">Loading tool…</p>}>
+          {modal === "Experiment" && (
+            <Experiment
+              choose={onSelectVessel}
+              lab={lab}
+              selected={selectedVessel}
+              edit={onEditLab}
+              play={onPlayEffect}
+              restore={(next) => {
+                onCommit(next);
+                onRestoreLab(next);
+              }}
+            />
+          )}
           {modal === "Instrument" && (
             <InstrumentModal
               key={activeInstrumentId + ":" + selectedVessel.id}
+              onSelectVessel={onSelectVessel}
               instrumentId={activeInstrumentId}
               lab={lab}
               selectedVessel={selectedVessel}
@@ -240,6 +271,7 @@ export function LabModals({
               reagentIndex={reagentIndex}
               amountText={amountText}
               destinationId={destinationId}
+              meter={meter}
               onClose={onClose}
               onCommit={onCommit}
               onEditLab={onEditLab}
@@ -258,8 +290,20 @@ export function LabModals({
           )}
 
           {modal === "Periodic Table" && <PeriodicTable go={onOpenGraph} />}
-          {modal === "ChemGraph" && (
-            <Explorer initial={graphNodeId} dose={onDispense} />
+          {(modal === "ChemGraph" || modal === "PubChem") && (
+            <Explorer
+              onlineQuery={modal === "PubChem" ? pubChemQuery : undefined}
+              initial={graphNodeId}
+              dose={onDispense}
+              load={(data) => {
+                setDraft(data);
+                onOpenModal?.("CustomReagent");
+              }}
+              custom={(id) => {
+                setStockId(id);
+                onOpenModal?.("CustomReagent");
+              }}
+            />
           )}
           {modal === "Lab tutor" && (
             <Assistant
@@ -280,6 +324,9 @@ export function LabModals({
 
           {modal === "CustomReagent" && (
             <CustomReagentModal
+              draft={draft}
+              stockId={stockId}
+              graph={onOpenGraph}
               lab={lab}
               selectedVessel={selectedVessel}
               onSetLab={onSetLab}

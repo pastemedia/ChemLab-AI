@@ -18,6 +18,7 @@ export function NotebookModal({
   return (
     <>
       <textarea
+        aria-label="Notebook observations"
         placeholder="Write your observations..."
         value={lab.notes}
         onChange={(event) => onSetLab({ ...lab, notes: event.target.value })}
@@ -85,6 +86,9 @@ export function NotebookModal({
                   .map((v) => esc(String(v)))
                   .join(","),
               ),
+              "",
+              "Observations",
+              esc(lab.notes),
               "",
               "Log",
               ...lab.log.map((entry) => esc(entry)),

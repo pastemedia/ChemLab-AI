@@ -1,3 +1,4 @@
+import { liquidDensity } from "./graph.ts";
 import {
   ChemGraph as G,
   PURE_LIQUID_PROPS,
@@ -57,11 +58,11 @@ export function kspAtTemp(solidId: string, baseKsp: number, temp: number) {
 function aqueousWaterMl(quantities: Mixture["q"], totalMl: number) {
   let nonWaterVol = 0;
   for (const [id, mmol] of Object.entries(quantities)) {
-    const prop = PURE_LIQUID_PROPS[id];
-    if (!prop) continue;
+    const density = liquidDensity(id);
+    if (!density) continue;
     const mass = G.get(id)?.mass ?? 0;
-    if (mass > 0 && prop.density > 0) {
-      nonWaterVol += (mmol * mass) / (prop.density * 1000);
+    if (mass > 0 && density > 0) {
+      nonWaterVol += (mmol * mass) / (density * 1000);
     }
   }
   const waterMl = totalMl - nonWaterVol;
@@ -199,6 +200,9 @@ export function aqueous(mixture: Mixture) {
   const ammonia = molarity("ref:NH3") + molarity("NH4");
   const ammoniaKb = 1.8e-5;
   const excess =
+    Object.keys(quantities)
+      .filter((id) => id.startsWith("conjugate:"))
+      .reduce((sum, id) => sum + molarity(id), 0) +
     molarity("OH") -
     molarity("H") -
     molarity("NH4") +
@@ -207,8 +211,11 @@ export function aqueous(mixture: Mixture) {
     2 * molarity("CO3");
 
   const activePoly = allWeakAcids()
-    .filter(({ id }) => quantities[id])
-    .map(({ id, ks }) => ({ amount: molarity(id), ks }));
+    .filter(({ id }) => quantities[id] || quantities["conjugate:" + id])
+    .map(({ id, ks }) => ({
+      amount: molarity(id) + molarity("conjugate:" + id),
+      ks,
+    }));
 
   // First hydrolysis only, approximate pKa values of hydrated metal ions.
   const hydrolysis = METAL_HYDROLYSIS.filter(([id]) => quantities[id]).map(
@@ -267,7 +274,12 @@ export function aqueous(mixture: Mixture) {
       bicarbonateEq +
       4 * carbonateEq);
   for (const [id, amount] of Object.entries(quantities)) {
-    if (SKIP_RAW_ION.has(id) || PURE_LIQUID_PROPS[id] || id.endsWith("_s"))
+    if (
+      id.startsWith("conjugate:") ||
+      SKIP_RAW_ION.has(id) ||
+      PURE_LIQUID_PROPS[id] ||
+      id.endsWith("_s")
+    )
       continue;
     const charge = records.get(id)?.charge ?? 0;
     if (!charge) continue;
@@ -357,6 +369,8 @@ export function solveCoupledEquilibrium(
 
   for (const [id, mmol] of Object.entries(quantities)) {
     if (mmol <= 0 || id.endsWith("_s") || PURE_LIQUID_PROPS[id]) continue;
+    // Conjugates are counted once through the parent acid's analytical total.
+    if (id.startsWith("conjugate:")) continue;
     if (id === "Cu(NH3)4") {
       addIonTotal("Cu", mmol / volumeMl);
       addIonTotal("NH3_TOT", (4 * mmol) / volumeMl);
@@ -429,8 +443,11 @@ export function solveCoupledEquilibrium(
   }
 
   const activePoly = allWeakAcids()
-    .filter(({ id }) => quantities[id])
-    .map(({ id, ks }) => ({ amount: molar(id), ks }));
+    .filter(({ id }) => quantities[id] || quantities["conjugate:" + id])
+    .map(({ id, ks }) => ({
+      amount: molar(id) + molar("conjugate:" + id),
+      ks,
+    }));
 
   // Track current precipitated solid concentrations (mol/L equivalent).
   const solidConc: Record<string, number> = {};

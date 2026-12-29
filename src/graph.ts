@@ -1,3 +1,6 @@
+import dataset from "./pubchem.json" with { type: "json" };
+import { prepareImport } from "./compoundData.ts";
+import { matchesEntry } from "./structure-utils.ts";
 import { elements, parseFormula, type Composition } from "./formula.ts";
 
 export const library = [
@@ -236,6 +239,7 @@ export const solids = (
 });
 
 export type Entry = Composition & {
+  importedModel?: import("./importedChemistry.ts").ImportedModel;
   id: string;
   formula: string;
   name: string;
@@ -284,13 +288,17 @@ for (const element of elements) {
   const properties: Record<string, string> = {
     "Atomic number": String(element.atomicNumber),
     Family: element.groupBlock,
-    State: element.standardState,
-    "Oxidation states": String(element.oxidationStates),
-    Electrons: element.electronicConfiguration,
-    Bonding: element.bondingType,
+    State: element.standardState || "Unknown · simulated form assumed",
+    "Atomic mass (source)": String(element.atomicMass) + " u",
+    "Year discovered": String(element.yearDiscovered || "Unknown"),
+    "Oxidation states": String(element.oxidationStates) || "Unavailable",
+    Electrons: element.electronicConfiguration || "Unavailable",
+    Bonding: element.bondingType || "Unavailable",
   };
   for (const [label, value, unit] of [
     ["Electronegativity", element.electronegativity, "Pauling"],
+    ["Ionic radius", element.ionRadius, "pm"],
+    ["van der Waals radius", element.vanDelWaalsRadius, "pm"],
     ["Atomic radius", element.atomicRadius, "pm"],
     ["Ionisation energy", element.ionizationEnergy, "kJ/mol"],
     ["Electron affinity", element.electronAffinity, "kJ/mol"],
@@ -298,7 +306,7 @@ for (const element of elements) {
     ["Boiling point", element.boilingPoint, "K"],
     ["Density", element.density, "g/cm³"],
   ] as const) {
-    if (value !== "") properties[label] = value + " " + unit;
+    properties[label] = value !== "" ? value + " " + unit : "Unavailable";
   }
   registerEntry(
     elementKey(element.symbol),
@@ -935,6 +943,42 @@ export function stockForm(reagentIndex: number) {
   );
 }
 
+// Identity requires a curated name or CID alias as well as matching composition.
+const aliases: Record<number, string> = {
+  962: "H2O",
+  6325: "ref:C2H4",
+  6326: "ref:C2H2",
+  24261: "ref:SiO2",
+  9989226: "ref:Al2O3",
+  14829: "ref:CuO",
+  24393: "stock:FeSO₄",
+};
+for (const compound of dataset.PropertyTable.Properties) {
+  const match = [...records.values()].find(
+    (e) =>
+      (e.name.toLowerCase() === compound.Title.toLowerCase() ||
+        e.id === aliases[compound.CID]) &&
+      matchesEntry(e, compound),
+  );
+  if (match)
+    Object.assign(
+      match.properties,
+      prepareImport(undefined, compound).properties,
+      { SMILES: compound.SMILES },
+    );
+}
+
+export function liquidDensity(id: string) {
+  const entry = records.get(id);
+  if (PURE_LIQUID_PROPS[id]) return PURE_LIQUID_PROPS[id].density;
+  if (entry?.properties["Lab form"] !== "Pure liquid" || id === "H2O") return 0;
+  const density = Number(
+    entry.properties["Density (g/mL)"] ??
+      entry.properties.Density?.split(" ")[0],
+  );
+  return Number.isFinite(density) && density > 0 ? density : 0;
+}
+
 for (const entry of records.values()) {
   if (entry.kind === "Element") {
     entry.properties.Source = "periodic-table 0.0.8";
@@ -989,6 +1033,22 @@ export const ChemGraph = {
   colours,
 };
 
+export function removeCustomEntry(id: string) {
+  if (!id.startsWith("custom:")) return;
+  const old = records.get(id);
+  if (!old) return;
+  for (const link of old.links) {
+    const target = records.get(link.id);
+    if (target) target.links = target.links.filter((l) => l.id !== id);
+  }
+  records.delete("conjugate:" + id);
+  records.delete(id);
+}
 export function registerCustomEntry(entry: Entry) {
+  if (!entry.id.startsWith("custom:"))
+    throw Error("Invalid custom reagent identifier");
+  removeCustomEntry(entry.id);
   records.set(entry.id, entry);
+  for (const [symbol, count] of Object.entries(entry.counts))
+    linkEntries(entry.id, elementKey(symbol), "Contains ×" + count, "Found in");
 }

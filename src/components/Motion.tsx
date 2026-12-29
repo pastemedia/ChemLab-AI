@@ -21,7 +21,7 @@ function Particles({
   kind,
 }: {
   setup: MotionSetup;
-  kind: "stream" | "bubbles" | "flakes" | "swirl";
+  kind: "stream" | "bubbles" | "flakes" | "swirl" | "vapour";
 }) {
   const { fx, level, h, surface, solid, color } = setup;
   const meshRef = useRef<THREE.InstancedMesh>(null);
@@ -30,7 +30,7 @@ function Particles({
     kind === "stream"
       ? 23
       : kind === "flakes"
-        ? 70
+        ? Math.round(16 + 54 * fx.particles)
         : kind === "bubbles"
           ? Math.round(12 + 36 * Math.min(1, fx.gasAmount / 3))
           : 36;
@@ -68,6 +68,17 @@ function Particles({
         dummy.position.set(
           radius * Math.cos(angle) + 0.03 * Math.sin(8 * elapsed + index),
           0.14 + phase * (level - 0.14),
+          radius * Math.sin(angle),
+        );
+      } else if (kind === "vapour") {
+        const phase = (elapsed * 0.76 + seed) % 1;
+        size =
+          0.1 *
+          Math.sin(Math.PI * phase) *
+          Math.max(0, Math.min(1, (fx.duration - elapsed) * 2));
+        dummy.position.set(
+          radius * Math.cos(angle) + 0.12 * Math.sin(4 * elapsed + index),
+          Math.max(level, h) + phase * 0.88,
           radius * Math.sin(angle),
         );
       } else if (kind === "flakes") {
@@ -117,7 +128,7 @@ function Particles({
       <meshBasicMaterial
         transparent
         depthWrite={false}
-        opacity={kind === "bubbles" ? 0.69 : 0.88}
+        opacity={kind === "vapour" ? 0.13 : kind === "bubbles" ? 0.69 : 0.88}
         color={
           kind === "flakes"
             ? solid || "#fff"
@@ -161,6 +172,7 @@ export function Motion(setup: MotionSetup) {
   return (
     <>
       {isAdding && <Particles setup={setup} kind="stream" />}
+      {fx.boiling && <Particles setup={setup} kind="vapour" />}
       {fx.gas && <Particles setup={setup} kind="bubbles" />}
       {fx.settle && <Particles setup={setup} kind="flakes" />}
       {(fx.action === "Stir" || fx.dissolve) && (

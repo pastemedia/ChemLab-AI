@@ -7,6 +7,8 @@ page.on("console", (message) => {
   if (message.type() === "error") console.log(message.text().slice(0, 500));
 });
 await page.goto(process.env.LAB_URL || "http://localhost:3000");
+await page.getByTitle("Reset lab").click();
+await page.getByText("Restore sample solutions", { exact: true }).click();
 await page.waitForTimeout(1800);
 await page.screenshot({ path: "./lab.png" });
 page.setDefaultTimeout(7000);

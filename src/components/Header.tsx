@@ -7,6 +7,7 @@ import {
   MessagesSquare,
   Network,
   Save,
+  ChartSpline,
   Target,
   Volume2,
   VolumeX,
@@ -14,6 +15,7 @@ import {
 
 const NAV_ITEMS = [
   [Box, "Free Lab"],
+  [ChartSpline, "Experiment"],
   [Target, "Challenges"],
   [Grid2X2, "Periodic Table"],
   [Network, "ChemGraph"],

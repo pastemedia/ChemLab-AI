@@ -1,6 +1,8 @@
+import { research } from "./researchEquipment.ts";
 export const EQUIPMENT_CATEGORIES = [
   "All",
   "Analytical Instruments",
+  "Research Instruments",
   "Synthesis & Reaction",
   "Heating, Cooling & Mixing",
   "Measuring & Weighing",
@@ -268,6 +270,14 @@ export const EQUIPMENT_ITEMS: readonly EquipmentItem[] = [
     action: "Kinetics",
   },
 
+  ...Object.entries(research).map(([id, { name, detail, keywords }]) => ({
+    id,
+    name,
+    detail,
+    keywords,
+    category: "Research Instruments" as const,
+    action: "Instrument:" + id,
+  })),
   // 2. Synthesis & Reaction Equipment
   {
     id: "rotavap",

@@ -1,4 +1,7 @@
+import { removeCustomEntry, records } from "../graph.ts";
+import { registerCustomWeakAcid } from "../equilibrium.ts";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createUnknownLab } from "../unknowns.ts";
 import { pKw } from "../equilibrium.ts";
 import {
   cue,
@@ -44,7 +47,36 @@ export function useLabState({
   onCloseModal: () => void;
   onCloseSidebarsOnMobile: () => void;
 }) {
-  const [lab, setLab] = useState(() => start());
+  const [session] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    const mode = params.get("unknown");
+    if (mode !== "titration" && mode !== "cation" && mode !== "organic")
+      return { key: "current", initial: start(true) };
+    const raw = Number(params.get("seed"));
+    const seed = Number.isInteger(raw) && raw > 0 ? raw : undefined;
+    const initial = createUnknownLab(mode, seed);
+    return {
+      key: "assignment:" + mode + ":" + initial.assignment!.seed,
+      initial,
+    };
+  });
+  const [lab, setLab] = useState(session.initial);
+  useEffect(() => {
+    const active = new Set(lab.customReagents.map((r) => r.id));
+    for (const id of records.keys())
+      if (id.startsWith("custom:") && !active.has(id)) {
+        removeCustomEntry(id);
+        registerCustomWeakAcid(id, []);
+      }
+    for (const reagent of lab.customReagents) {
+      if (records.has(reagent.id)) continue;
+      try {
+        registerCustomReagent(reagent);
+      } catch {
+        // Legacy snapshots can contain incomplete reagent definitions.
+      }
+    }
+  }, [lab.customReagents]);
   const [selectedId, setSelectedId] = useState(0);
   const [ready, setReady] = useState(false);
   const [toast, setToast] = useState("");
@@ -77,6 +109,7 @@ export function useLabState({
     stopEffects();
     const effectCue = cue(action, sample);
     if (!muted) sound(effectCue);
+    if (action === "Scan") return;
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     setActiveCue(effectCue);
     effectTimerRef.current = window.setTimeout(
@@ -123,14 +156,26 @@ export function useLabState({
   }
 
   useEffect(() => {
-    const mode = new URLSearchParams(window.location.search).get("unknown");
-    if (mode === "titration" || mode === "cation" || mode === "organic") {
-      setReady(true);
-      return;
+    if (session.initial.assignment) {
+      // Make a randomly generated assignment resumable on refresh.
+      const url = new URL(window.location.href);
+      const seed = String(session.initial.assignment.seed);
+      if (url.searchParams.get("seed") !== seed) {
+        url.searchParams.set("seed", seed);
+        window.history.replaceState(window.history.state, "", url);
+      }
+      onOpenModal("Challenges");
     }
-    persist("current")
+    persist(session.key)
       .then((saved) => {
-        if (saved) restoreLab(saved);
+        if (!saved) return;
+        const assignment = session.initial.assignment;
+        if (
+          !assignment ||
+          (saved.assignment?.mode === assignment.mode &&
+            saved.assignment.seed === assignment.seed)
+        )
+          restoreLab(saved);
       })
       .then(() => setReady(true))
       .catch(() => showToast("Local storage unavailable. Autosave disabled."));
@@ -138,7 +183,7 @@ export function useLabState({
 
   useEffect(() => {
     if (ready) {
-      persist("current", { ...lab, selected: selectedId }).catch(() =>
+      persist(session.key, { ...lab, selected: selectedId }).catch(() =>
         showToast("Could not autosave"),
       );
     }

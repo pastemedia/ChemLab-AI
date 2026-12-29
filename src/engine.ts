@@ -1,11 +1,6 @@
+import { liquidDensity } from "./graph.ts";
 import { equilibrate, redox, solveCoupledEquilibrium } from "./equilibrium.ts";
-import {
-  ChemGraph as G,
-  nameOf,
-  PURE_LIQUID_PROPS,
-  records,
-  library,
-} from "./graph.ts";
+import { ChemGraph as G, nameOf, records, library } from "./graph.ts";
 import { balance } from "./formula.ts";
 
 type Term = {
@@ -173,11 +168,11 @@ const DISPLACEMENT_HEAT: Record<string, number> = {
 function computeWaterMl(quantities: Mixture["q"], totalMl: number) {
   let nonWater = 0;
   for (const [id, mmol] of Object.entries(quantities)) {
-    const prop = PURE_LIQUID_PROPS[id];
-    if (!prop) continue;
+    const density = liquidDensity(id);
+    if (!density) continue;
     const mass = G.get(id)?.mass ?? 0;
-    if (mass > 0 && prop.density > 0) {
-      nonWater += (mmol * mass) / (prop.density * 1000);
+    if (mass > 0 && density > 0) {
+      nonWater += (mmol * mass) / (density * 1000);
     }
   }
   const w = totalMl - nonWater;
@@ -286,6 +281,31 @@ function evaluate(mixture: Mixture, options?: EvaluateOptions) {
     return true;
   }
 
+  const acidPairs = new Map<string, { reason: string; pKa: number }>();
+  for (const id of Object.keys(quantities)) {
+    const parent = id.startsWith("conjugate:")
+      ? id.slice("conjugate:".length)
+      : id;
+    const model = records.get(parent)?.importedModel;
+    if (!model) continue;
+    if (model.kind === "unsupported") {
+      notes.add(nameOf(id) + " · " + model.reason);
+      continue;
+    }
+    if (!waterMl) continue;
+    if (model.kind === "known") {
+      quantities[model.species] =
+        (quantities[model.species] ?? 0) + quantities[id];
+      delete quantities[id];
+      notes.add(model.reason);
+    } else if (model.kind === "electrolyte") {
+      applyStep("Dissociation", [id], model.products, model.reason);
+    } else {
+      acidPairs.set(parent, model);
+      notes.add(model.reason);
+    }
+  }
+  const byAcidity = [...acidPairs].sort((a, b) => a[1].pKa - b[1].pKa);
   if (quantities.salt_s && waterMl) {
     const saturationRoom =
       (6.1 + 0.004 * (temp - 20)) * waterMl -
@@ -328,6 +348,22 @@ function evaluate(mixture: Mixture, options?: EvaluateOptions) {
         Infinity,
         G.water.neutralisation,
       );
+      for (const [acid, { reason }] of byAcidity) {
+        const base = "conjugate:" + acid;
+        applyStep(
+          "Neutralisation",
+          [acid, "OH"],
+          [base, "H2O"],
+          reason +
+            " Hydroxide accepts the proton, forming water and the carboxylate.",
+        );
+        applyStep(
+          "Proton transfer",
+          [base, "H"],
+          [acid],
+          reason + " Strong acid protonates the carboxylate.",
+        );
+      }
       applyStep(
         "Neutralisation",
         ["HAc", "OH"],
@@ -370,6 +406,23 @@ function evaluate(mixture: Mixture, options?: EvaluateOptions) {
         ["H2O", "CO2"],
         "Carbonic acid decomposes and carbon dioxide escapes.",
       );
+      for (const [acid, { reason, pKa }] of byAcidity) {
+        const base = "conjugate:" + acid;
+        applyStep(
+          "Proton transfer",
+          [acid, "CO3"],
+          [base, "HCO3"],
+          reason + " Carbonate accepts a proton.",
+        );
+        if (pKa <= 5.35)
+          applyStep(
+            "Gas evolution",
+            [acid, "HCO3"],
+            [base, "H2O", "CO2"],
+            reason +
+              " The acid is at least one pKₐ unit stronger than carbonic acid. Assume CO₂ escapes the open vessel.",
+          );
+      }
       applyStep(
         "Proton transfer",
         ["HAc", "CO3"],
@@ -457,14 +510,15 @@ function evaluate(mixture: Mixture, options?: EvaluateOptions) {
 
       // Active metals evolve hydrogen gas with strong acid (H⁺/H₂, E° = 0.000 V).
       if (quantities.H) {
-        applyStep(
-          "Gas evolution",
-          ["Zn_s", "H"],
-          ["Zn", "H2"],
-          "Zinc reduces H⁺ (E°cell = +0.763 V), releasing hydrogen gas.",
-          Infinity,
-          153.9,
-        );
+        if (!options?.deferSlowKinetics)
+          applyStep(
+            "Gas evolution",
+            ["Zn_s", "H"],
+            ["Zn", "H2"],
+            "Zinc reduces H⁺ (E°cell = +0.763 V), releasing hydrogen gas.",
+            Infinity,
+            153.9,
+          );
         applyStep(
           "Gas evolution",
           ["Fe_s", "H"],
@@ -671,6 +725,7 @@ function evaluate(mixture: Mixture, options?: EvaluateOptions) {
         );
       }
     } else if (
+      (quantities.Zn_s && quantities.H) ||
       (quantities.HAc && quantities["ref:C2H5OH"]) ||
       (quantities["ref:CH3COOC2H5"] && quantities.OH) ||
       (quantities["ref:C7H6O3"] && quantities["ref:C4H6O3"]) ||
@@ -697,6 +752,13 @@ function evaluate(mixture: Mixture, options?: EvaluateOptions) {
   const isSimple =
     isStock || remainingKeys.every((id) => SIMPLE_SPECIES.has(id));
 
+  const custom = remainingKeys.some(
+    (id) => id.startsWith("custom:") && !acidPairs.has(id),
+  );
+  if (custom)
+    notes.add(
+      "Custom reagents use supplied properties. Reactions beyond supported acid equilibria are uncertain.",
+    );
   const hasUnknown = !!(
     remainingKeys.some((id) => !records.has(id)) ||
     (waterMl > 0 &&
@@ -735,7 +797,7 @@ function evaluate(mixture: Mixture, options?: EvaluateOptions) {
 
   const status = steps.length
     ? "reacted"
-    : hasUnknown || (waterMl > 0 && !isSimple && !notes.size)
+    : custom || hasUnknown || (waterMl > 0 && !isSimple && !notes.size)
       ? "unknown"
       : "unchanged";
 

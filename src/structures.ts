@@ -1,3 +1,4 @@
+import { structureFormula } from "./compoundData.ts";
 import seed from "./pubchem.json";
 import wasm from "@rdkit/rdkit/RDKit_minimal.wasm?url";
 import {
@@ -86,6 +87,10 @@ export async function lookup(
 
   const item = (await response.json()).PropertyTable?.Properties?.[0];
   if (!isUsableCompound(item)) throw Error("No usable structure returned.");
+  if (route === "cid" && item.CID !== Number(term))
+    throw Error(
+      "PubChem returned a different CID. Check the compound identifier.",
+    );
 
   try {
     localStorage.setItem(
@@ -126,8 +131,23 @@ async function computeStructure(smiles: string) {
   }
   try {
     const descriptors = JSON.parse(mol.get_descriptors());
+    const query = rdkit.get_qmol("[CX3](=O)[OX2H1]");
+    let carboxylGroups = 0;
+    if (query) {
+      try {
+        const hits = JSON.parse(mol.get_substruct_matches(query));
+        if (Array.isArray(hits)) carboxylGroups = hits.length;
+      } finally {
+        query.delete();
+      }
+    }
     return {
+      carboxylGroups,
       canonical: mol.get_smiles(),
+      formula: structureFormula(mol.get_json()),
+      logP: descriptors.CrippenClogP as number,
+      tpsa: descriptors.tpsa as number,
+      rotors: descriptors.NumRotatableBonds as number,
       svg:
         "data:image/svg+xml;charset=utf-8," +
         encodeURIComponent(mol.get_svg(440, 210)),

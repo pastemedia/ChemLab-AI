@@ -110,6 +110,7 @@ function World({
         <group
           key={item.id}
           position={[item.x, 0, item.z]}
+          rotation={[0, item.rotation || 0, 0]}
           onPointerDown={(event) => {
             event.stopPropagation();
             if (!controls.current) return;
