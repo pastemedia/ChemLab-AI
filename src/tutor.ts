@@ -166,11 +166,16 @@ export function explainSample(sample: Vessel, intent: Intent | "unknown") {
       sample.temp.toFixed(2) +
       " °C. " +
       (totalHeat
-        ? "Strong acid–base neutralisation released about " +
-          formatSig(totalHeat) +
-          " J. Using 4.18 J/(g·K) and 1 g/mL gives a rise of " +
-          formatSig(totalHeat / (4.18 * sample.ml)) +
-          " °C."
+        ? "The simulated reactions " +
+          (totalHeat > 0 ? "released" : "absorbed") +
+          " about " +
+          formatSig(Math.abs(totalHeat)) +
+          " J." +
+          (sample.ml > 0
+            ? " Assuming 4.18 J/(g·K) and 1 g/mL, the estimated temperature change is " +
+              formatSig(totalHeat / (4.18 * sample.ml)) +
+              " °C."
+            : "")
         : "No heat estimate for this step. This does not imply zero heat.") +
       " " +
       steps

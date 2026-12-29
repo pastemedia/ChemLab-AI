@@ -104,7 +104,8 @@ function attach(server) {
 
     if (
       req.method !== "POST" ||
-      !req.headers["content-type"]?.startsWith("application/json") ||
+      req.headers["content-type"]?.split(";", 1)[0].trim().toLowerCase() !==
+        "application/json" ||
       req.headers["sec-fetch-site"] === "cross-site"
     ) {
       return reply(400, {});
@@ -118,13 +119,15 @@ function attach(server) {
     running++;
 
     try {
-      let raw = "";
+      const chunks = [];
+      let bytes = 0;
       for await (const chunk of req) {
-        raw += chunk;
-        if (raw.length > 2048) return reply(413, {});
+        bytes += chunk.length;
+        if (bytes > 2048) return reply(413, {});
+        chunks.push(chunk);
       }
 
-      const { smiles } = JSON.parse(raw);
+      const { smiles } = JSON.parse(Buffer.concat(chunks).toString("utf8"));
       if (
         typeof smiles !== "string" ||
         smiles.length > 512 ||
@@ -163,6 +166,8 @@ export default {
     rolldownOptions: {
       output: {
         codeSplitting: {
+          // Keep shared React runtime dependencies outside the optional 3D chunks.
+          includeDependenciesRecursively: false,
           groups: [
             {
               name: "three-vendor",

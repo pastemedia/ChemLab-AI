@@ -1,3 +1,4 @@
+import type { TutorConnection } from "../tutorModel.ts";
 import type { CompoundDraft } from "../compoundData.ts";
 import React, { useEffect, useRef } from "react";
 import { X } from "lucide-react";
@@ -149,6 +150,7 @@ export function LabModals({
     isSolidAdd: boolean,
   ) => string;
 }) {
+  const [connection, setConnection] = React.useState<TutorConnection>();
   const [draft, setDraft] = React.useState<CompoundDraft>();
   const [stockId, setStockId] = React.useState("");
   useEffect(() => {
@@ -292,6 +294,9 @@ export function LabModals({
           {modal === "Periodic Table" && <PeriodicTable go={onOpenGraph} />}
           {(modal === "ChemGraph" || modal === "PubChem") && (
             <Explorer
+              connection={connection}
+              onConnection={setConnection}
+              privateSample={!!lab.assignment || !!selectedVessel.mystery}
               onlineQuery={modal === "PubChem" ? pubChemQuery : undefined}
               initial={graphNodeId}
               dose={onDispense}
@@ -307,6 +312,9 @@ export function LabModals({
           )}
           {modal === "Lab tutor" && (
             <Assistant
+              connection={connection}
+              onConnection={setConnection}
+              privateSample={!!lab.assignment || !!selectedVessel.mystery}
               key={selectedVessel.id}
               v={selectedVessel}
               go={onOpenGraph}

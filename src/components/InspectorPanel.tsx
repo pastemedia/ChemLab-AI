@@ -1,4 +1,3 @@
-import React from "react";
 import {
   Activity,
   Atom,
@@ -23,7 +22,7 @@ import { fmt, isBiphasic, nameOf, type Vessel } from "../chemistry.ts";
 import { hasBenchKineticsReactants } from "../kinetics.ts";
 import { checkIncompatibilities } from "../safety.ts";
 import type { Lab } from "../data.ts";
-import { Calculation } from "./Explorer.tsx";
+import { Calculation } from "./Calculation.tsx";
 
 export function VesselStats({
   vessel,

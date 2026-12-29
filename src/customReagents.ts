@@ -5,7 +5,14 @@ import { parseFormula } from "./formula.ts";
 import { inferImportedModel, conjugateEntry } from "./importedChemistry.ts";
 import { registerCustomEntry, records, type Entry } from "./graph.ts";
 
-export type ConcentrationUnit = "M" | "mg/mL" | "wt%" | "solid" | "pure_liquid";
+const concentrationUnits = [
+  "M",
+  "mg/mL",
+  "wt%",
+  "solid",
+  "pure_liquid",
+] as const;
+export type ConcentrationUnit = (typeof concentrationUnits)[number];
 
 export type CustomReagent = {
   id: string;
@@ -59,6 +66,20 @@ function slugify(value: string) {
 }
 
 export function createCustomReagent(input: CustomReagentInput): CustomReagent {
+  if (!concentrationUnits.includes(input.unit))
+    throw Error("Invalid concentration unit.");
+  if (input.pka !== undefined && !Array.isArray(input.pka))
+    throw Error("Expected a list of pKa values.");
+  if (
+    input.properties !== undefined &&
+    (!input.properties ||
+      typeof input.properties !== "object" ||
+      Array.isArray(input.properties) ||
+      Object.values(input.properties).some(
+        (value) => typeof value !== "string",
+      ))
+  )
+    throw Error("Invalid reagent properties.");
   const name = input.name.trim();
   const formula = input.formula.trim();
   if (!name) throw Error("Enter a reagent name.");
@@ -92,8 +113,9 @@ export function createCustomReagent(input: CustomReagentInput): CustomReagent {
   }
 
   let ksp: number | undefined;
-  if (input.ksp !== undefined && Number.isFinite(input.ksp)) {
-    if (input.ksp <= 0) throw Error("Ksp must be greater than 0.");
+  if (input.ksp !== undefined) {
+    if (!Number.isFinite(input.ksp) || input.ksp <= 0)
+      throw Error("Ksp must be greater than 0.");
     ksp = input.ksp;
   }
 

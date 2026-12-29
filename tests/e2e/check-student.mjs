@@ -26,6 +26,15 @@ try {
   await page.goto(url);
   const notes = page.locator("dialog textarea");
   await click("Notebook");
+  const startup = await page.evaluate(() =>
+    performance.getEntriesByType("resource").map((entry) => entry.name),
+  );
+  check(
+    !startup.some((url) =>
+      /\/(?:three-vendor-|r3f-vendor-|Explorer-|Scene-)/.test(url),
+    ),
+    "2D startup defers 3D and ChemGraph bundles",
+  );
   const note = 'Observation, "trial A"\nSecond line';
   await notes.fill(note);
   const csv = await download("Export CSV");

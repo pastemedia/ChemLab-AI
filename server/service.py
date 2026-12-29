@@ -32,6 +32,8 @@ def create_server(
     semaphore = threading.Semaphore(MAX_CONCURRENT_JOBS)
 
     class ChemMcpHandler(BaseHTTPRequestHandler):
+        timeout = 15  # Bound idle reads from incomplete requests.
+
         def log_message(self, format: str, *args: object) -> None:
             # Suppress noisy per-request access logs when spawned as a Vite worker.
             if os.environ.get("CHEMMCP_LOG_REQUESTS") == "1":
@@ -59,8 +61,7 @@ def create_server(
                 self._reply(404, {"error": "Not found"})
                 return
 
-            content_type = self.headers.get("Content-Type", "")
-            if not content_type.startswith("application/json"):
+            if self.headers.get_content_type() != "application/json":
                 self._reply(400, {"error": "Expected application/json"})
                 return
 
@@ -70,18 +71,21 @@ def create_server(
                 self._reply(400, {"error": "Invalid Content-Length"})
                 return
 
+            if content_length <= 0:
+                self._reply(400, {"error": "Expected a nonempty request body"})
+                return
             if content_length > MAX_BODY_BYTES:
                 self._reply(413, {"error": "Payload too large"})
                 return
 
-            raw_body = self.rfile.read(content_length) if content_length > 0 else b""
-            if len(raw_body) > MAX_BODY_BYTES:
-                self._reply(413, {"error": "Payload too large"})
+            raw_body = self.rfile.read(content_length)
+            if len(raw_body) != content_length:
+                self._reply(400, {"error": "Incomplete request body"})
                 return
 
             try:
                 payload = json.loads(raw_body.decode("utf-8"))
-            except (UnicodeDecodeError, json.JSONDecodeError):
+            except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
                 self._reply(400, {"error": "Invalid JSON"})
                 return
 

@@ -1,4 +1,4 @@
-import { liquidDensity } from "./graph.ts";
+import { aqueousWaterMl } from "./graph.ts";
 import {
   ChemGraph as G,
   PURE_LIQUID_PROPS,
@@ -6,6 +6,19 @@ import {
   SOLID_DH_SOL,
 } from "./graph.ts";
 import type { Mixture } from "./engine.ts";
+
+const parsedSolids = G.solids.map((solidDef) => {
+  const partIds = solidDef.parts.split(" ");
+  const x = partIds.filter((id) => id === solidDef.a).length;
+  const y = partIds.length - x;
+  return {
+    ...solidDef,
+    x,
+    y,
+    za: Math.abs(records.get(solidDef.a)?.charge ?? 1),
+    zb: Math.abs(records.get(solidDef.b)?.charge ?? 1),
+  };
+});
 
 // Approximate 1 atm pKw values for water. Linear interpolation in log space.
 const pKwTable = [
@@ -53,20 +66,6 @@ export function kspAtTemp(solidId: string, baseKsp: number, temp: number) {
     (-dH / 8.314462618) * (1 / (temp + 273.15) - 1 / 298.15),
   );
   return baseKsp * factor;
-}
-
-function aqueousWaterMl(quantities: Mixture["q"], totalMl: number) {
-  let nonWaterVol = 0;
-  for (const [id, mmol] of Object.entries(quantities)) {
-    const density = liquidDensity(id);
-    if (!density) continue;
-    const mass = G.get(id)?.mass ?? 0;
-    if (mass > 0 && density > 0) {
-      nonWaterVol += (mmol * mass) / (density * 1000);
-    }
-  }
-  const waterMl = totalMl - nonWaterVol;
-  return waterMl > 1e-9 ? waterMl : 0;
 }
 
 const SKIP_RAW_ION = new Set([
@@ -416,20 +415,6 @@ export function solveCoupledEquilibrium(
     }
   }
 
-  const parsedSolids = G.solids.map((solidDef) => {
-    const partIds = solidDef.parts.split(" ");
-    const x = partIds.filter((id) => id === solidDef.a).length;
-    const y = partIds.length - x;
-    return {
-      ...solidDef,
-      effKsp: kspAtTemp(solidDef.id, solidDef.ksp, temp),
-      x,
-      y,
-      za: Math.abs(records.get(solidDef.a)?.charge ?? 1),
-      zb: Math.abs(records.get(solidDef.b)?.charge ?? 1),
-    };
-  });
-
   // Fold existing solid quantities into conserved analytical totals.
   for (const s of parsedSolids) {
     const solidM = molar(s.id);
@@ -441,16 +426,18 @@ export function solveCoupledEquilibrium(
   }
 
   // Only solids whose cation & anion totals exist can participate.
-  const activeSolids = parsedSolids.filter((s) => {
-    const hasA = (ionTotals[s.a] || 0) > 0;
-    const hasB =
-      s.b === "OH"
-        ? true
-        : s.b === "CO3"
-          ? (ionTotals.CO3_TOT || 0) > 0
-          : (ionTotals[s.b] || 0) > 0;
-    return hasA && hasB;
-  });
+  const activeSolids = parsedSolids
+    .filter((s) => {
+      const hasA = (ionTotals[s.a] || 0) > 0;
+      const hasB =
+        s.b === "OH"
+          ? true
+          : s.b === "CO3"
+            ? (ionTotals.CO3_TOT || 0) > 0
+            : (ionTotals[s.b] || 0) > 0;
+      return hasA && hasB;
+    })
+    .map((s) => ({ ...s, effKsp: kspAtTemp(s.id, s.ksp, temp) }));
 
   // Target net aqueous charge from the starting mixture (conserved across all reactions).
   let targetCharge = molar("H") - molar("OH");
@@ -631,7 +618,7 @@ export function solveCoupledEquilibrium(
       amount: number;
       invKa: number;
     }[] = [];
-    for (const [id, total] of Object.entries(ionTotals)) {
+    for (const id of Object.keys(ionTotals)) {
       if (dynamicKeys.has(id) || id === "Cu" || id === "Zn" || id === "Ag")
         continue;
       const aq = nonAcidSolidsIonTotal(id);
@@ -1035,12 +1022,10 @@ export function equilibrate(
     }
   }
 
-  const active = G.solids
+  const active = parsedSolids
     .filter((solidDef) => possible.has(solidDef.a) && possible.has(solidDef.b))
     .map((solidDef) => {
-      const partIds = solidDef.parts.split(" ");
-      const cationCoeff = partIds.filter((id) => id === solidDef.a).length;
-      const anionCoeff = partIds.length - cationCoeff;
+      const { x: cationCoeff, y: anionCoeff } = solidDef;
       const effKsp = kspAtTemp(solidDef.id, solidDef.ksp, temp);
       const ionProduct = (delta: number) =>
         Math.max(

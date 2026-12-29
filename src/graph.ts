@@ -973,6 +973,32 @@ for (const compound of dataset.PropertyTable.Properties) {
     );
 }
 
+export function pureLiquidVolumeMl(
+  quantities: Record<string, number>,
+  filter?: (prop: (typeof PURE_LIQUID_PROPS)[string]) => boolean,
+) {
+  let vol = 0;
+  for (const id of Object.keys(quantities)) {
+    const density = liquidDensity(id);
+    if (!density) continue;
+    if (filter && (!PURE_LIQUID_PROPS[id] || !filter(PURE_LIQUID_PROPS[id])))
+      continue;
+    const mass = records.get(id)?.mass ?? 0;
+    if (mass > 0 && density > 0) {
+      vol += (quantities[id] * mass) / (density * 1000);
+    }
+  }
+  return vol;
+}
+
+export function aqueousWaterMl(
+  quantities: Record<string, number>,
+  totalMl: number,
+) {
+  const water = totalMl - pureLiquidVolumeMl(quantities);
+  return water > 1e-9 ? water : 0;
+}
+
 export function liquidDensity(id: string) {
   const entry = records.get(id);
   if (PURE_LIQUID_PROPS[id]) return PURE_LIQUID_PROPS[id].density;

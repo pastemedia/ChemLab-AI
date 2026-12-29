@@ -1,5 +1,4 @@
 import type { CompoundDraft } from "../../compoundData.ts";
-import { removeCustomEntry } from "../../graph.ts";
 import { inferImportedModel } from "../../importedChemistry.ts";
 import React, { useMemo, useState } from "react";
 import { FlaskConical, Plus, Trash2 } from "lucide-react";
@@ -168,10 +167,9 @@ export function CustomReagentModal({
     }
   }
 
-  function handleDispense(reagent: CustomReagent) {
-    const raw = dispenseAmounts[reagent.id];
-    const fallback = reagent.unit === "solid" ? 1 : 25;
-    const amount = Number(raw || fallback);
+  const freeMl = Math.max(0, selectedVessel.cap - selectedVessel.ml);
+  const defaultMl = Math.min(25, Math.floor((freeMl + 1e-9) * 100) / 100);
+  function handleDispense(reagent: CustomReagent, amount: number) {
     onEditLab((targetVessel, draftLab) => {
       dispenseCustomReagent(targetVessel, reagent, amount, {
         deferSlowKinetics: draftLab.kineticsMode === "timed",
@@ -351,6 +349,11 @@ export function CustomReagentModal({
             .map((reagent) => {
               const molarity = computeCustomMolarity(reagent);
               const amtUnit = reagent.unit === "solid" ? "mmol" : "mL";
+              const dose = Number(
+                dispenseAmounts[reagent.id] ||
+                  (reagent.unit === "solid" ? 1 : defaultMl),
+              );
+              const overflow = reagent.unit !== "solid" && dose > freeMl + 1e-7;
               return (
                 <article key={reagent.id} className="tool-row">
                   <div>
@@ -378,7 +381,10 @@ export function CustomReagentModal({
                       type="number"
                       step="any"
                       min="0.01"
-                      placeholder={reagent.unit === "solid" ? "1" : "25"}
+                      max={reagent.unit === "solid" ? undefined : freeMl}
+                      placeholder={
+                        reagent.unit === "solid" ? "1" : String(defaultMl)
+                      }
                       value={dispenseAmounts[reagent.id] ?? ""}
                       onChange={(event) =>
                         setDispenseAmounts((prev) => ({
@@ -392,10 +398,18 @@ export function CustomReagentModal({
                       type="button"
                       className="primary"
                       style={{ width: "auto", margin: 0 }}
-                      onClick={() => handleDispense(reagent)}
+                      disabled={overflow || !(dose > 0)}
+                      onClick={() => handleDispense(reagent, dose)}
                     >
                       Dispense ({amtUnit})
                     </button>
+                    {reagent.unit !== "solid" && (
+                      <small role="status">
+                        {overflow ? "Dose exceeds capacity. " : ""}
+                        {freeMl.toFixed(2)} mL available in{" "}
+                        {selectedVessel.label}
+                      </small>
+                    )}
                     <button type="button" onClick={() => graph(reagent.id)}>
                       ChemGraph
                     </button>
@@ -410,7 +424,6 @@ export function CustomReagentModal({
                       }
                       title={`Delete ${reagent.name}`}
                       onClick={() => {
-                        removeCustomEntry(reagent.id);
                         onSetLab({
                           ...lab,
                           customReagents: lab.customReagents.filter(

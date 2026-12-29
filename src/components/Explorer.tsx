@@ -1,6 +1,8 @@
+import { GraphAssistant } from "./GraphAssistant.tsx";
+import type { TutorConnection } from "../tutorModel.ts";
 import dataset from "../pubchem.json" with { type: "json" };
 import type { CompoundDraft } from "../compoundData.ts";
-import React, { useState } from "react";
+import { useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -13,12 +15,10 @@ import { KINETICS_REACTIONS } from "../kinetics.ts";
 import {
   PURE_LIQUID_PROPS,
   ChemGraph as G,
-  nameOf,
   records,
   type Entry,
 } from "../graph.ts";
 import { parseFormula } from "../formula.ts";
-import type { Step } from "../engine.ts";
 import { StructureView } from "./StructureView.tsx";
 
 const normalizeSearch = (text: string) =>
@@ -150,12 +150,18 @@ function CalculatorView({
 }
 
 export function Explorer({
+  connection,
+  onConnection,
+  privateSample,
   onlineQuery,
   initial,
   dose,
   load,
   custom,
 }: {
+  connection?: TutorConnection;
+  onConnection: (value?: TutorConnection) => void;
+  privateSample: boolean;
   onlineQuery?: string;
   initial: string;
   dose: (index: number) => void;
@@ -170,6 +176,7 @@ export function Explorer({
   const [history, setHistory] = useState<string[]>([]);
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(0);
+  const [aiOpen, setAiOpen] = useState(false);
   const [compareId, setCompareId] = useState("");
   const [showCalculator, setShowCalculator] = useState(false);
 
@@ -192,8 +199,8 @@ export function Explorer({
   );
   const shownLinks = links.slice(page * 6, page * 6 + 6);
   const normalizedQuery = normalizeSearch(query);
-  const allRecords = [...records.values()];
-  const matches = allRecords
+  const allRecords = query || compareId ? [...records.values()] : [];
+  const matches = (query ? allRecords : [])
     .filter((entry) =>
       normalizeSearch(
         entry.name +
@@ -346,6 +353,11 @@ export function Explorer({
             >
               Structure
             </button>
+            {!privateSample && (
+              <button aria-expanded={aiOpen} onClick={() => setAiOpen(!aiOpen)}>
+                {aiOpen ? "Hide AI" : "ChemGraph AI"}
+              </button>
+            )}
             {current.id.startsWith("custom:") && (
               <button className="primary" onClick={() => custom(current.id)}>
                 Dispense stock
@@ -357,26 +369,34 @@ export function Explorer({
               </button>
             )}
           </div>
+          {compareId && (
+            <select
+              aria-label="Compare with"
+              value={compareId}
+              onChange={(event) => setCompareId(event.target.value)}
+            >
+              {allRecords
+                .filter((entry) => entry.id !== currentId)
+                .sort((first, second) => first.name.localeCompare(second.name))
+                .map((entry) => (
+                  <option key={entry.id} value={entry.id}>
+                    {entry.name} · {entry.formula}
+                  </option>
+                ))}
+            </select>
+          )}
+          {!privateSample && aiOpen && (
+            <GraphAssistant
+              key={JSON.stringify([current.id, compareId])}
+              entries={compareId ? [current, G.get(compareId)] : [current]}
+              properties={buildProperties}
+              go={navigateTo}
+              connection={connection}
+              onConnection={onConnection}
+            />
+          )}
           {compareId ? (
-            <>
-              <select
-                aria-label="Compare with"
-                value={compareId}
-                onChange={(event) => setCompareId(event.target.value)}
-              >
-                {allRecords
-                  .filter((entry) => entry.id !== currentId)
-                  .sort((first, second) =>
-                    first.name.localeCompare(second.name),
-                  )
-                  .map((entry) => (
-                    <option key={entry.id} value={entry.id}>
-                      {entry.name} · {entry.formula}
-                    </option>
-                  ))}
-              </select>
-              <Compare first={current} second={G.get(compareId)} />
-            </>
+            <Compare first={current} second={G.get(compareId)} />
           ) : (
             <div className="graphgrid">
               <div className="network">
@@ -472,58 +492,5 @@ export function Explorer({
         </>
       )}
     </div>
-  );
-}
-
-export function Calculation({
-  step,
-  go,
-}: {
-  step: Step;
-  go: (id: string) => void;
-}) {
-  return (
-    <details className="work">
-      <summary>Show calculation</summary>
-      {step.molecular && (
-        <p>
-          Molecular example
-          <br />
-          <b>{step.molecular}</b>
-        </p>
-      )}
-      <p>
-        Reaction extent {formatSig(step.extent)} mmol. Divide each available
-        amount by its coefficient. The smallest ratio limits the reaction unless
-        saturation stops it first.
-      </p>
-      {step.inputs.map(
-        (term) =>
-          term.available !== undefined && (
-            <p key={term.id}>
-              {nameOf(term.id)} · {formatSig(term.available)} ÷{" "}
-              {term.coefficient} ={" "}
-              {formatSig(term.available / term.coefficient)} mmol
-            </p>
-          ),
-      )}
-      {["Consumed", "Produced"].map((label, isOutput) => (
-        <div key={label}>
-          <b>{label}</b>
-          {(isOutput ? step.outputs : step.inputs).map((term) => (
-            <button key={term.id} onClick={() => go(term.id)}>
-              <span>
-                {nameOf(term.id)} · {term.coefficient} ×{" "}
-                {formatSig(step.extent)} mmol
-                <br />
-                {formatSig(term.grams)} g
-              </span>
-              <ArrowRight />
-            </button>
-          ))}
-        </div>
-      ))}
-      <small>Mass = mmol × molar mass ÷ 1,000</small>
-    </details>
   );
 }

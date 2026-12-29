@@ -1,4 +1,5 @@
-import { liquidDensity } from "./graph.ts";
+import { reviewReaction, reactionContext } from "./reactionReview.ts";
+import { aqueousWaterMl } from "./graph.ts";
 import { equilibrate, redox, solveCoupledEquilibrium } from "./equilibrium.ts";
 import { ChemGraph as G, nameOf, records, library } from "./graph.ts";
 import { balance } from "./formula.ts";
@@ -43,6 +44,9 @@ const coefficientCache = new Map<string, number[]>([
 
 function getCoefficients(left: string[], right: string[]) {
   const key = left.join(",") + ">" + right.join(",");
+  // A restored custom stock can reuse a slug with a different composition.
+  if (key.includes("custom:"))
+    return balance(left.map(G.get), right.map(G.get));
   if (!coefficientCache.has(key)) {
     coefficientCache.set(key, balance(left.map(G.get), right.map(G.get)));
   }
@@ -125,7 +129,11 @@ function explain(step: Step) {
     step.reason +
     " " +
     limits +
-    (step.heat ? " About " + formatSig(step.heat) + " J released." : "")
+    (step.heat
+      ? " About " +
+        formatSig(Math.abs(step.heat)) +
+        (step.heat > 0 ? " J released." : " J absorbed.")
+      : "")
   );
 }
 
@@ -165,20 +173,6 @@ const DISPLACEMENT_HEAT: Record<string, number> = {
   "Zn/Fe": 65,
 };
 
-function computeWaterMl(quantities: Mixture["q"], totalMl: number) {
-  let nonWater = 0;
-  for (const [id, mmol] of Object.entries(quantities)) {
-    const density = liquidDensity(id);
-    if (!density) continue;
-    const mass = G.get(id)?.mass ?? 0;
-    if (mass > 0 && density > 0) {
-      nonWater += (mmol * mass) / (density * 1000);
-    }
-  }
-  const w = totalMl - nonWater;
-  return w > 1e-9 ? w : 0;
-}
-
 export type EvaluateOptions = { deferSlowKinetics?: boolean };
 
 function evaluate(mixture: Mixture, options?: EvaluateOptions) {
@@ -195,7 +189,7 @@ function evaluate(mixture: Mixture, options?: EvaluateOptions) {
 
   const quantities = { ...mixture.q };
   const volumeMl = mixture.ml;
-  const waterMl = computeWaterMl(quantities, volumeMl);
+  const waterMl = aqueousWaterMl(quantities, volumeMl);
   let temp = mixture.temp;
   let gas = 0;
   const steps: Step[] = [];
@@ -832,6 +826,8 @@ function evaluate(mixture: Mixture, options?: EvaluateOptions) {
 }
 
 export const AlchemistEngine = {
+  reactionContext,
+  reviewReaction,
   evaluate,
   explain,
   solveCoupled: solveCoupledEquilibrium,

@@ -11,7 +11,7 @@ import {
 } from "../experiment.ts";
 import { upgrade, type Lab } from "../data.ts";
 import { tint, type Vessel } from "../chemistry.ts";
-import { createCustomReagent, type CustomReagent } from "../customReagents.ts";
+import { inferImportedModel } from "../importedChemistry.ts";
 import { records } from "../graph.ts";
 import type { Action } from "../effects.ts";
 
@@ -325,15 +325,7 @@ export default function Experiment({
         )
       )
         throw Error("Invalid or incompatible experiment.");
-      // Rebuild custom definitions before registering any entries in ChemGraph.
-      const customReagents = (data.lab.customReagents ?? []).map(
-        (raw: CustomReagent) => {
-          const verified = createCustomReagent(raw);
-          if (verified.id !== raw.id)
-            throw Error("Invalid custom reagent identifier.");
-          return verified;
-        },
-      );
+      const customReagents = data.lab.customReagents ?? [];
       const next = upgrade({
         items: data.lab.items,
         next: data.lab.next,
@@ -341,6 +333,17 @@ export default function Experiment({
         kineticsMode: "timed",
         customReagents,
       });
+      if (
+        !Array.isArray(customReagents) ||
+        next.customReagents.length !== customReagents.length
+      )
+        throw Error("Invalid or duplicate custom reagent.");
+      const species = new Set<string>();
+      for (const stock of next.customReagents) {
+        species.add(stock.id);
+        if (inferImportedModel(stock)?.kind === "acid")
+          species.add("conjugate:" + stock.id);
+      }
       if (
         new Set(next.items.map((v) => v.id)).size !== next.items.length ||
         !next.items.every(
@@ -362,7 +365,9 @@ export default function Experiment({
             Number.isFinite(v.elapsedSec) &&
             v.elapsedSec >= 0 &&
             v.cap > 0 &&
-            Object.keys(v.q).every((k) => records.has(k)) &&
+            Object.keys(v.q).every((k) =>
+              /^(conjugate:)?custom:/.test(k) ? species.has(k) : records.has(k),
+            ) &&
             typeof v.label === "string" &&
             Number.isFinite(v.cap) &&
             v.cap >= v.ml,

@@ -1,15 +1,22 @@
-import React, { useEffect, useRef, useState } from "react";
+import { ReactionReview } from "./ReactionReview.tsx";
+import { TutorCalculation } from "./TutorCalculation.tsx";
+import { TutorSettings } from "./TutorSettings.tsx";
+import { explainWithModel, type TutorConnection } from "../tutorModel.ts";
+import { useMemo, useEffect, useRef, useState } from "react";
 import { Atom, FlaskConical, Send } from "lucide-react";
 import { library, ph, usesMmol, type Vessel } from "../chemistry.ts";
 import { classify, explainSample, predict } from "../tutor.ts";
 import { analyse, chemmcp, moleculeChoices, reference } from "../structures.ts";
-import { Calculation } from "./Explorer.tsx";
+import { Calculation } from "./Calculation.tsx";
 
 type TutorMessage = {
   id: number;
   question: string;
   answer: string;
   source: string;
+  extra?: string;
+  modelName?: string;
+  failure?: string;
 };
 
 type OnDeviceSession = {
@@ -50,9 +57,15 @@ function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
 }
 
 export function Assistant({
+  connection,
+  onConnection,
+  privateSample,
   v: currentVessel,
   go,
 }: {
+  connection?: TutorConnection;
+  onConnection: (value?: TutorConnection) => void;
+  privateSample: boolean;
   v: Vessel;
   go: (id: string) => void;
 }) {
@@ -65,6 +78,42 @@ export function Assistant({
   const [messages, setMessages] = useState<TutorMessage[]>([]);
   const [selectedMolecule, setSelectedMolecule] = useState("Ethanol");
 
+  const pending = useRef<AbortController | null>(null);
+  const [sending, setSending] = useState<number | null>(null);
+  function stop() {
+    pending.current?.abort();
+    pending.current = null;
+    setSending(null);
+  }
+  async function explain(message: TutorMessage) {
+    if (!connection || privateSample || pending.current) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    setSending(message.id);
+    const update = (patch: Partial<TutorMessage>) => {
+      if (!controller.signal.aborted)
+        setMessages((previous) =>
+          previous.map((m) => (m.id === message.id ? { ...m, ...patch } : m)),
+        );
+    };
+    update({ failure: undefined });
+    try {
+      const extra = await explainWithModel(
+        connection,
+        message.question,
+        message.answer,
+        controller.signal,
+      );
+      update({ extra, modelName: connection.model });
+    } catch (e) {
+      update({ failure: (e as Error).message });
+    } finally {
+      if (pending.current === controller) {
+        pending.current = null;
+        setSending(null);
+      }
+    }
+  }
   const nextMessageIdRef = useRef(1);
   const mountedRef = useRef(true);
 
@@ -72,12 +121,28 @@ export function Assistant({
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      pending.current?.abort();
+      pending.current = null;
     };
   }, []);
 
   const sample = trialVessel ?? currentVessel;
+  const reviewKey = useMemo(
+    () =>
+      connection && !privateSample && !sample.mystery
+        ? JSON.stringify([
+            trialVessel !== null,
+            sample.ml,
+            sample.temp,
+            sample.q,
+            sample.steps,
+          ])
+        : undefined,
+    [sample, trialVessel, connection, privateSample],
+  );
 
   function clearPrediction() {
+    stop();
     setTrialVessel(null);
     setErrorMessage("");
     setMessages([]);
@@ -137,6 +202,7 @@ export function Assistant({
 
   async function askQuestion(question: string) {
     if (!question.trim() || isBusy) return;
+    if (messages.length === 10 && messages.at(-1)?.id === sending) stop();
     setQuestionInput("");
     const intent = classify(question);
     const messageId = nextMessageIdRef.current++;
@@ -147,7 +213,7 @@ export function Assistant({
       setMessages((previous) =>
         [{ id: messageId, question, answer, source }, ...previous].slice(0, 10),
       );
-      if (intent !== "unknown") {
+      if (!privateSample && !connection && intent !== "unknown") {
         void enhanceWithOnDeviceAi(messageId, intent, answer);
       }
       return;
@@ -299,6 +365,14 @@ export function Assistant({
             </button>
           )}
         </article>
+        {connection && !privateSample && !sample.mystery && (
+          <ReactionReview
+            key={reviewKey}
+            sample={sample}
+            connection={connection}
+            go={go}
+          />
+        )}
       </section>
       <section>
         <h3>
@@ -309,6 +383,17 @@ export function Assistant({
           The local tutor matches questions to lab calculations. ChemMCP checks
           the selected reference molecule.
         </p>
+        {privateSample ? (
+          <p>Connected AI is disabled for mystery samples and assignments.</p>
+        ) : (
+          <TutorSettings
+            connection={connection}
+            onChange={(value) => {
+              stop();
+              onConnection(value);
+            }}
+          />
+        )}
         <select
           disabled={isBusy}
           aria-label="Reference molecule"
@@ -348,6 +433,17 @@ export function Assistant({
             <Send />
           </button>
         </form>
+        {connection && !privateSample && (
+          <TutorCalculation
+            key={trialVessel ? "trial" : "current"}
+            sample={sample}
+            connection={connection}
+            question={questionInput}
+            example={() =>
+              setQuestionInput("How many moles are in 25 mL of 0.20 M NaCl?")
+            }
+          />
+        )}
         <div aria-live="polite">
           {isBusy && <p>Checking…</p>}
           {messages.map((message) => (
@@ -355,6 +451,35 @@ export function Assistant({
               <b>{message.question}</b>
               <p>{message.answer}</p>
               <small>{message.source}</small>
+              {message.extra && (
+                <div className="model-reply">
+                  <strong>AI explanation · {message.modelName}</strong>
+                  <p>{message.extra}</p>
+                  <small>
+                    Check this explanation against the lab calculation.
+                  </small>
+                </div>
+              )}
+              {message.failure && <p role="alert">{message.failure}</p>}
+              {connection && !privateSample && !message.extra && (
+                <div className="model-action">
+                  {sending === message.id ? (
+                    <button type="button" onClick={stop}>
+                      Cancel AI request
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={sending !== null}
+                      onClick={() => void explain(message)}
+                    >
+                      {message.failure
+                        ? "Retry AI explanation"
+                        : "Explain with AI"}
+                    </button>
+                  )}
+                </div>
+              )}
             </article>
           ))}
         </div>

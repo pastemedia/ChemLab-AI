@@ -1,7 +1,9 @@
-import { liquidDensity } from "./graph.ts";
 import { aqueous } from "./equilibrium.ts";
 import {
   library,
+  liquidDensity,
+  pureLiquidVolumeMl,
+  aqueousWaterMl,
   nameOf,
   PURE_LIQUID_PROPS,
   records,
@@ -13,7 +15,14 @@ import {
 import { AlchemistEngine, type EvaluateOptions, type Step } from "./engine.ts";
 import { VESSEL_CAPACITIES } from "./equipment.ts";
 
-export { library, nameOf, PURE_LIQUID_PROPS, species, stockForm };
+export {
+  pureLiquidVolumeMl,
+  library,
+  nameOf,
+  PURE_LIQUID_PROPS,
+  species,
+  stockForm,
+};
 
 export const ORGANIC_LOGP: Record<string, number> = {
   "ref:C6H6": 2.13,
@@ -39,30 +48,11 @@ export const ORGANIC_LOGP: Record<string, number> = {
   HAc: -0.17,
 };
 
-export function pureLiquidVolumeMl(
-  quantities: Record<string, number>,
-  filter?: (prop: (typeof PURE_LIQUID_PROPS)[string]) => boolean,
-) {
-  let vol = 0;
-  for (const [id, mmol] of Object.entries(quantities)) {
-    const density = liquidDensity(id);
-    if (!density) continue;
-    if (filter && (!PURE_LIQUID_PROPS[id] || !filter(PURE_LIQUID_PROPS[id])))
-      continue;
-    const mass = G.get(id)?.mass ?? 0;
-    if (mass > 0 && density > 0) {
-      vol += (mmol * mass) / (density * 1000);
-    }
-  }
-  return vol;
-}
-
 export function effectiveWaterMl(currentVessel: {
   ml: number;
   q: Record<string, number>;
 }) {
-  const water = currentVessel.ml - pureLiquidVolumeMl(currentVessel.q);
-  return water > 1e-9 ? water : 0;
+  return aqueousWaterMl(currentVessel.q, currentVessel.ml);
 }
 
 export function immiscibleOrganicMl(currentVessel: {

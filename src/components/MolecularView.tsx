@@ -1,4 +1,3 @@
-import React from "react";
 import { nameOf, type Vessel } from "../chemistry.ts";
 import { ReactionResults } from "./InspectorPanel.tsx";
 

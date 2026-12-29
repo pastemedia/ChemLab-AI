@@ -1,0 +1,39 @@
+ChemLab AI | Portable installation
+
+Extract the entire ZIP into a folder you own. No administrator access,
+Node.js or Python installation is required for the portable editions.
+
+Windows x64      Open ChemLab.exe
+macOS            Open ChemLab.command from the matching Intel or Apple Silicon ZIP
+Linux            Run ./ChemLab from the extracted folder
+
+If a Unix archive tool lost the executable bit, use chmod +x on the
+launcher file. These builds are unsigned and are not notarized. Check
+SHA256SUMS.txt against the downloaded ZIP before use. If device policy
+blocks unsigned apps, use the Web edition on an approved server.
+
+Keep the launcher window open. If the default browser does not open,
+visit http://127.0.0.1:47325/ in a current browser. Use
+http://127.0.0.1:47325/?fallback2d=1 for the 2D bench.
+Stop with Ctrl+C in the launcher window. Only run one copy at a time.
+
+The lab stores work in the browser profile on this device. Export
+important experiments before clearing browser data or changing devices.
+To upgrade, close the launcher and extract the new version separately.
+To uninstall, delete the extracted folder. Browser data remains separate.
+
+Web edition
+Serve the extracted Web ZIP at the root of an HTTP(S) site. For local
+testing with Python 3, open a terminal in that directory and run
+python3 -m http.server 47325 --bind 127.0.0.1
+On Windows use py -3 in place of python3. Open the URL above.
+Opening index.html directly does not work.
+
+Included features
+The bundled bench, ChemGraph, reactions, virtual instruments and browser
+RDKit work offline. Online PubChem lookup requires internet access.
+Optional AI requires a separately configured model or service.
+Python ChemMCP functional-group checks require the source setup in
+https://github.com/pastemedia/ChemLab-AI#running-with-the-python-chemmcp-integration
+
+This is an educational simulation. Results are model estimates.

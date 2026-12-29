@@ -1,4 +1,3 @@
-import React from "react";
 import { Download, Printer } from "lucide-react";
 import { fmt, nameOf, ph } from "../../chemistry.ts";
 import type { Lab } from "../../data.ts";

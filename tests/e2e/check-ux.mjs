@@ -422,10 +422,18 @@ try {
     .getByRole("button", { name: "Save custom reagent", exact: true })
     .click();
   await page.getByText(/46\.025 g\/mol/).waitFor();
-  await page
-    .getByRole("button", { name: /Dispense \(mL\)/ })
-    .first()
-    .click();
+  const dose = page.getByLabel("Dispense amount for Formic acid");
+  const dispense = page.getByRole("button", { name: "Dispense (mL)" });
+  assert.equal(await dose.getAttribute("placeholder"), "20");
+  await dose.fill("25");
+  assert.equal(await dispense.isDisabled(), true);
+  await dose.fill("");
+  await dispense.click();
+  await page.locator("dialog").waitFor({ state: "hidden" });
+  assert.equal(
+    await page.locator(".stats strong").first().innerText(),
+    "20 mL",
+  );
 
   await click("Equipment");
   await page.getByPlaceholder("Search equipment...").fill("Data Analysis");

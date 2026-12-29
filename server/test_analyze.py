@@ -61,6 +61,16 @@ def test_chemmcp_success_and_validation_statuses():
         assert status == 200
         assert body == {"mass": 46.04186, "groups": "alcohol groups"}
 
+        for mime, expected in [
+            ("application/jsonp", 400),
+            ("Application/JSON; charset=utf-8", 200),
+        ]:
+            status, _, _ = _request(
+                port, "POST", "/api/chemmcp", json.dumps({"smiles": "CCO"}),
+                {"Content-Type": mime},
+            )
+            assert status == expected
+
         status, _, _ = _request(port, "GET", "/api/chemmcp")
         assert status == 405
 

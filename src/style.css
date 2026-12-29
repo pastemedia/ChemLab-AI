@@ -2027,3 +2027,108 @@ dialog p[role="status"] {
 .properties span {
   overflow-wrap: anywhere;
 }
+
+:is(.tutor, .graph-ai) .model-settings {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  margin: 12px 0;
+  padding: 12px;
+}
+:is(.tutor, .graph-ai) .model-settings summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+:is(.tutor, .graph-ai) .model-settings fieldset {
+  min-width: 0;
+  display: grid;
+  gap: 10px;
+  border: 0;
+  padding: 12px 0 0;
+  margin: 0;
+}
+:is(.tutor, .graph-ai) .model-settings label,
+:is(.tutor, .graph-ai) .model-settings small {
+  display: grid;
+  gap: 5px;
+  font-size: 13px;
+}
+:is(.tutor, .graph-ai) .model-settings input,
+:is(.tutor, .graph-ai) .model-settings select {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+}
+:is(.tutor, .graph-ai) .model-settings p {
+  margin: 6px 0;
+  font-size: 13px;
+}
+.tutor .model-action,
+.tutor .model-reply {
+  margin-top: 12px;
+}
+.tutor .model-reply {
+  padding-left: 12px;
+  border-left: 3px solid var(--purple);
+}
+:is(.tutor, .graph-ai) .model-settings .share-sample {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+:is(.tutor, .graph-ai) .model-settings .share-sample input {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+.model-settings pre {
+  white-space: pre-wrap;
+  overflow: auto;
+  max-height: 180px;
+  font-size: 12px;
+}
+.model-settings details {
+  margin: 10px 0;
+}
+
+.graphhead {
+  flex-wrap: wrap;
+}
+.graph-ai {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 16px;
+  background: #f8f8ff;
+  overflow-wrap: anywhere;
+  margin: 12px 0;
+}
+.graph-ai pre {
+  white-space: pre-wrap;
+  max-height: 180px;
+  overflow: auto;
+  font-size: 12px;
+}
+.graph-ai form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.graph-ai form input {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+.graph-ai form button.primary {
+  width: auto;
+  margin: 0;
+}
+.graph-ai article {
+  background: white;
+  padding: 12px;
+  border-radius: 10px;
+}
+.graph-ai article button {
+  color: var(--purple);
+  max-width: 100%;
+  height: auto;
+  white-space: normal;
+}

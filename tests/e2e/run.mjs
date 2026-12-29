@@ -10,6 +10,7 @@ for (const suite of [
   "check-student",
   "check-import-calibration",
   "check-online-stock",
+  "check-tutor-model",
   "check-pubchem-reaction",
   "check-instrument-data",
   "check-experiment",

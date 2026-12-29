@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import { useState } from "react";
 import { elements } from "../formula.ts";
 
 const ROW_BOUNDARIES = [2, 10, 18, 36, 54, 86, 118];

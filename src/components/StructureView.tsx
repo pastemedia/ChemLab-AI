@@ -4,7 +4,7 @@ import {
   physicalProperties,
   type CompoundDraft,
 } from "../compoundData.ts";
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   analyse,
   chemmcp,

@@ -1797,3 +1797,215 @@ test("manual acid constants remain pH-only for unsupported neutral molecular imp
   assert.ok(ph(v) > 2 && ph(v) < 2.4);
   assert.ok(v.notes.some((n) => n.includes("pH only")));
 });
+
+import { modelUrl } from "../src/tutorModel.ts";
+test("tutor endpoints restrict local model discovery and keep API keys out of URLs", () => {
+  assert.equal(
+    modelUrl("ollama", "http://localhost:11434/api/", "models"),
+    "http://localhost:11434/api/tags",
+  );
+  assert.equal(
+    modelUrl("api", "http://127.0.0.1:1234/v1", "chat"),
+    "http://127.0.0.1:1234/v1/chat/completions",
+  );
+  assert.equal(
+    modelUrl("api", "https://example.org/custom/chat/completions/", "chat"),
+    "https://example.org/custom/chat/completions",
+  );
+  assert.throws(() => modelUrl("ollama", "https://example.org", "load"));
+  for (const url of [
+    "http://localhost.example.org",
+    "https://name:secret@example.org",
+    "https://example.org/?key=secret",
+    "file:///tmp/foo",
+    "javascript:void(0)",
+  ])
+    assert.throws(() => modelUrl("api", url, "chat"));
+});
+
+import { questionValues, checkCalculation } from "../src/aiCalculation.ts";
+test("AI calculator checks results, unit conversions, formula mass and gas law", () => {
+  const calc = (question, operation, inputs, result) =>
+    checkCalculation(
+      JSON.stringify({ operation, inputs, result }),
+      question,
+      questionValues(question),
+    );
+  const wrong = calc("25 mL of 0.2 M NaCl", "amount", [1, 0], 0.5);
+  assert.equal(wrong.result, "0.005 mol");
+  assert.match(wrong.note, /differs/);
+  assert.match(
+    calc("25 mL of 0.2 M NaCl", "amount", [1, 0], 0.005).note,
+    /agrees/,
+  );
+  assert.ok(
+    Math.abs(
+      parseFloat(calc("5.844 g of NaCl", "fromMass", [0, "NaCl"], 0.1).result) -
+        0.1,
+    ) < 0.0001,
+  );
+  assert.equal(
+    calc("Dilute 20 mL of 0.5 M to 250 mL", "dilution", [1, 0, 2], 0.04).result,
+    "0.04 M",
+  );
+  assert.equal(calc("pH at [H+] 1e-5 M", "ph", [0], 5).result, "pH 5");
+  assert.equal(
+    calc("Actual 500 mg theoretical 1 g", "yield", [0, 1], 50).result,
+    "50 %",
+  );
+  assert.ok(
+    Math.abs(
+      parseFloat(
+        calc("1 mol 0 °C 1 atm", "gasVolume", [0, 1, 2], 22.414).result,
+      ) - 22.414,
+    ) < 0.001,
+  );
+  for (const [op, inputs] of [
+    ["volume", [0, 1]],
+    ["amount", [1, 9]],
+    ["constructor", []],
+    ["mass", [0, "NaOH"]],
+    ["molarity", [0, 1]],
+  ]) {
+    assert.throws(() => calc("2 mol in 0 L", op, inputs, 1));
+  }
+  assert.throws(() => checkCalculation("alert(1)", "", []));
+});
+
+test("AI reaction review balances trial products and uses only engine yields", () => {
+  const v = make();
+  dose(v, "CuSO₄", 10);
+  dose(v, "NaOH", 10);
+  const original = structuredClone(v);
+  const plan = {
+    group: 0,
+    reactants: [1, 0],
+    products: ["Cu(OH)2"],
+    extent: 100000,
+  };
+  const result = AlchemistEngine.reviewReaction(v, JSON.stringify(plan));
+  assert.equal(result.status, "matched");
+  assert.match(result.equation, /2 OH/);
+  assert.ok(result.step.extent <= 0.5 && result.step.extent > 0.49);
+  assert.deepEqual(v, original);
+  for (const bad of [
+    { products: ["CuOH"] },
+    { products: ["Cu(OH)2^+"] },
+    { reactants: [0, 7] },
+    { reactants: [0, 0] },
+    { group: 34 },
+    { products: ["<b>Cu</b>"] },
+  ]) {
+    assert.throws(() =>
+      AlchemistEngine.reviewReaction(v, JSON.stringify({ ...plan, ...bad })),
+    );
+  }
+  assert.throws(() => AlchemistEngine.reactionContext({ ...v, mystery: true }));
+  assert.throws(() =>
+    AlchemistEngine.reviewReaction(
+      { ...v, frozen: true },
+      JSON.stringify(plan),
+    ),
+  );
+});
+test("AI reaction review leaves unmodeled PubChem proposals unverified and shares no notes", () => {
+  const v = make();
+  dispenseCustomReagent(
+    v,
+    importedStock(5234, { lotNumber: "private lot" }),
+    10,
+  );
+  v.notes = ["secret notebook text"];
+  const input = JSON.stringify(AlchemistEngine.reactionContext(v));
+  assert.doesNotMatch(input, /secret|private lot/);
+  const result = AlchemistEngine.reviewReaction(
+    v,
+    JSON.stringify({ group: 0, reactants: [0, 1], products: ["NaCl"] }),
+  );
+  assert.equal(result.status, "hypothesis");
+  assert.equal(result.step, undefined);
+  assert.equal(
+    AlchemistEngine.reviewReaction(v, '{"unknown":true}').status,
+    "unknown",
+  );
+  const acid = make();
+  dispenseCustomReagent(acid, importedStock(1032), 10);
+  assert.equal(
+    AlchemistEngine.reactionContext(acid).groups[0].species[0].cid,
+    "1032",
+  );
+});
+
+import { graphContext, readGraphAnswer } from "../src/graphAssistant.ts";
+test("ChemGraph AI uses local references and rejects invented evidence", () => {
+  const cu = ChemGraph.get("stock:CuSO₄"),
+    water = ChemGraph.get("H2O");
+  const context = graphContext([cu, water], (e) => ({ Formula: e.formula }));
+  const answer = (refs) =>
+    readGraphAnswer(
+      JSON.stringify({ answer: "Compare the records.", references: refs }),
+      context,
+    );
+  const result = answer(["A1", "A2", "B1"]);
+  assert.equal(result.facts[0].value, cu.formula);
+  assert.equal(result.facts[1].target, "Cu");
+  assert.equal(result.facts[2].value, water.formula);
+  assert.throws(() => answer(["A1"]));
+  assert.throws(() => answer(["A1", "B1", "C999"]));
+  assert.throws(() => readGraphAnswer("unstructured answer", context));
+  assert.equal(
+    readGraphAnswer('{"insufficient":true}', context).facts.length,
+    0,
+  );
+});
+test("ChemGraph AI omits user stock identifiers, lot numbers and notebook text", () => {
+  const stock = importedStock(1032, {
+    name: "Private alias",
+    lotNumber: "private lot",
+  });
+  dispenseCustomReagent(make(), stock, 5);
+  const entry = ChemGraph.get(stock.id);
+  const context = graphContext([entry], (e) => ({
+    ...e.properties,
+    Notes: "private text",
+  }));
+  assert.doesNotMatch(JSON.stringify(context.data), /private|custom:/i);
+  assert.match(JSON.stringify(context.data), /1032/);
+});
+
+test("snapshot decoding rebuilds stock properties without changing the active graph", () => {
+  const stock = createCustomReagent({
+    name: "Validation sample",
+    formula: "NaCl",
+    unit: "M",
+    concentration: 1,
+  });
+  const lab = start();
+  lab.customReagents = [
+    { ...stock, unit: "unknown" },
+    { ...stock, id: "custom:other" },
+    { ...stock, density: -2 },
+    { ...stock, pka: "bad" },
+    { ...stock, properties: { foo: 42 } },
+    { ...stock, molarMass: 1, charge: 4 },
+    stock,
+  ];
+  const restored = upgrade(lab);
+  assert.deepEqual(restored.customReagents, [stock]);
+  assert.equal(records.has(stock.id), false);
+});
+
+test("energy tutor describes net heat with the correct sign", () => {
+  const v = make();
+  v.ml = 10;
+  v.steps = [{ kind: "Displacement", heat: -41.8, reason: "" }];
+  assert.match(explainSample(v, "energy"), /absorbed about 41.8 J.*-1 °C/);
+  v.steps[0].heat = 41.8;
+  assert.match(explainSample(v, "energy"), /released about 41.8 J/);
+  assert.doesNotMatch(explainSample(v, "energy"), /neutralisation/);
+});
+test("calculator preserves signed temperatures and rejects ambiguous numbers", () => {
+  assert.equal(questionValues("−10 °C")[0].value, 263.15);
+  assert.throws(() => questionValues("−3 mol"), /nonnegative/);
+  assert.throws(() => questionValues("1,5 L"), /decimal point/);
+});

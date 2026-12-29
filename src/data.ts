@@ -1,5 +1,5 @@
 import { add, vessel } from "./chemistry.ts";
-import { registerCustomReagent, type CustomReagent } from "./customReagents.ts";
+import { createCustomReagent, type CustomReagent } from "./customReagents.ts";
 import {
   DEFAULT_OPERATOR,
   defaultInventory,
@@ -120,21 +120,19 @@ export function upgrade(raw: unknown): Lab {
       ? (raw.assignment as UnknownAssignment)
       : null;
 
-  const customReagents = Array.isArray(raw.customReagents)
-    ? raw.customReagents.filter(
-        (item): item is CustomReagent =>
-          isPlainRecord(item) &&
-          typeof item.id === "string" &&
-          typeof item.name === "string" &&
-          typeof item.formula === "string" &&
-          typeof item.molarMass === "number",
-      )
-    : [];
-  for (const reagent of customReagents) {
-    try {
-      registerCustomReagent(reagent);
-    } catch {
-      /* Ignore malformed legacy custom reagent entries. */
+  // Keep decoding side-effect free. Only restoreLab commits a validated snapshot.
+  const customReagents: CustomReagent[] = [];
+  const ids = new Set<string>();
+  if (Array.isArray(raw.customReagents)) {
+    for (const item of raw.customReagents) {
+      try {
+        const reagent = createCustomReagent(item);
+        if (reagent.id !== item.id || ids.has(reagent.id)) continue;
+        ids.add(reagent.id);
+        customReagents.push(reagent);
+      } catch {
+        // A malformed legacy stock should not prevent recovery of the other stocks.
+      }
     }
   }
 

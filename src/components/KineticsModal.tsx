@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Download, NotebookPen, Pause, Play, RotateCcw } from "lucide-react";
 import type { Vessel } from "../chemistry.ts";
 import {
